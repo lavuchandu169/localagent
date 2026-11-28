@@ -24,7 +24,8 @@
     "package:win": "npm run build && npm run rebuild:native && electron-builder --win",
     "package:all": "npm run build && npm run rebuild:native && electron-builder -mw",
     "eval:real": "node scripts/real-model-eval.mjs",
-    "check:ui": "node scripts/ui-smoothness-check.mjs"
+    "check:ui": "node scripts/ui-smoothness-check.mjs",
+    "check:security": "node scripts/security-regressions.mjs"
   },
   "build": {
     "appId": "com.chandulavu.localagent",
@@ -101,7 +102,7 @@
     "diff": "^9.0.0",
     "electron-updater": "^6.8.9",
     "node-llama-cpp": "^3.20.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "overrides": {
     "proxy-addr": "2.0.8",
