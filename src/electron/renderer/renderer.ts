@@ -44,6 +44,7 @@ import { initFreellmapiFallbackPanel, openFreellmapiFallbackPanel, closeFreellma
 import { byId, errorMessage, withBusyLabel } from "./domHelpers.js";
 import { createFrameCoalescer } from "./rafCoalesce.js";
 import { createStreamRenderer } from "./streamRender.js";
+import { summarizeToolCall } from "./toolSummary.js";
 import { isNearBottom } from "./streamScroll.js";
 import { createDebouncer } from "./debounce.js";
 import { formatDoneLine } from "./doneLine.js";
@@ -336,6 +337,8 @@ const attachmentChipsRow = byId<HTMLDivElement>("attachment-chips");
 const eventLog = byId<HTMLDivElement>("event-log");
 /** The element that actually scrolls the conversation: #event-log only holds the content, #log-section around it has the scrollbar. */
 const logScroller = byId<HTMLElement>("log-section");
+const welcome = byId<HTMLElement>("welcome");
+const welcomeDetail = byId<HTMLElement>("welcome-detail");
 const emptyState = byId<HTMLDivElement>("empty-state");
 const freellmapiPanelEl = byId<HTMLDivElement>("freellmapi-panel");
 const freellmapiFallbackPanelEl = byId<HTMLDivElement>("freellmapi-fallback-panel");
@@ -1346,6 +1349,16 @@ logScroller.addEventListener(
   { passive: true }
 );
 
+/** Shows the greeting while a started session has no message yet, and hides it for good once there is one. */
+function updateWelcome(): void {
+  const idle = !taskInput.disabled && !eventLog.querySelector(".log-task, .log-text, .tool-card");
+  welcome.hidden = !idle;
+  logScroller.classList.toggle("chat-empty", idle);
+  if (!idle) return;
+  const root = requireActiveTab().workspaceRoot;
+  welcomeDetail.textContent = root ? `Working in ${root.split(/[\\/]/).filter(Boolean).pop() ?? root}` : "No folder chosen. Just chat, or choose a folder to work on files.";
+}
+
 function clearThinkingLine(): void {
   thinkingLineEl?.remove();
   thinkingLineEl = null;
@@ -1397,7 +1410,11 @@ function toolCard(call: ToolCall): HTMLElement {
   header.appendChild(dot);
   // The model's own task list reads better as a checklist than as JSON.
   const todoList = call.name === "update_todos" ? renderTodoList(call.arguments.todos) : null;
-  header.appendChild(document.createTextNode(todoList ? "Task list" : `${call.name}(${JSON.stringify(call.arguments)})`));
+  const title = document.createElement("span");
+  title.className = "tool-card-title";
+  title.textContent = todoList ? "Task list" : summarizeToolCall(call.name, call.arguments, false);
+  title.title = `${call.name}(${JSON.stringify(call.arguments)})`; // the full call, on hover
+  header.appendChild(title);
   card.appendChild(header);
   if (todoList) card.appendChild(todoList);
   eventLog.appendChild(card);
@@ -1531,10 +1548,15 @@ function renderEvent(event: AgentEvent): void {
       const card = toolCards.get(event.call.id) ?? toolCard(event.call);
       card.classList.remove("pending");
       card.classList.add(event.result.ok ? "resolved-ok" : "resolved-error");
-      const result = document.createElement("div");
-      result.className = event.result.ok ? "tool-card-ok" : "tool-card-error";
-      result.textContent = event.result.ok ? "ok" : `error: ${event.result.error ?? "unknown"}`;
-      card.appendChild(result);
+      const title = card.querySelector(".tool-card-title");
+      if (title && event.call.name !== "update_todos") title.textContent = summarizeToolCall(event.call.name, event.call.arguments, true);
+      // A success needs no line of its own: the dot turns solid. Only a failure explains itself.
+      if (!event.result.ok) {
+        const result = document.createElement("div");
+        result.className = "tool-card-error";
+        result.textContent = `error: ${event.result.error ?? "unknown"}`;
+        card.appendChild(result);
+      }
       scrollEventLogToBottom();
       break;
     }
@@ -1553,7 +1575,8 @@ function renderEvent(event: AgentEvent): void {
       const hasDiff = !!event.diff && event.diff.length > 0;
       if (event.decision !== "ASK" && !hasDiff) {
         // The task list changes nothing, so a permission line for it is only noise.
-        if (event.call.name !== "update_todos") logLine(`[permission] ${event.call.name} -> ${event.decision}`, "log-status");
+        // An allowed call needs no line: its card shows it ran. A refusal does.
+        if (event.decision !== "ALLOW") logLine(`[permission] ${event.call.name} -> ${event.decision}`, "log-status");
         break;
       }
       const card = toolCards.get(event.call.id) ?? toolCard(event.call);
@@ -1562,10 +1585,12 @@ function renderEvent(event: AgentEvent): void {
         // Not asking (ALLOW/DENY), but still had a diff worth showing — no
         // approve/deny buttons needed, just the diff plus the same status
         // line the no-diff path above already logs for every other call.
-        const status = document.createElement("div");
-        status.className = "log-status";
-        status.textContent = `[permission] ${event.call.name} -> ${event.decision}`;
-        card.appendChild(status);
+        if (event.decision !== "ALLOW") {
+          const status = document.createElement("div");
+          status.className = "log-status";
+          status.textContent = `[permission] ${event.call.name} -> ${event.decision}`;
+          card.appendChild(status);
+        }
         scrollEventLogToBottom();
         break;
       }
@@ -1993,6 +2018,7 @@ async function beginSession(tab: TabState, resume?: ResumePayload): Promise<void
       // brand-new session never showed them. They show for a new session of a
       // machine that has not sent a task yet, and hide for good after the first.
       updateExamplePromptsVisibility(true);
+      updateWelcome();
       // All setup controls lock here, not just Start — see setSetupControlsDisabled.
       setSetupControlsDisabled(true);
       editSettingsBtn.textContent = "Edit settings…";
@@ -2231,6 +2257,8 @@ function clearEventLog(): void {
   streamingTextEl = null;
   thinkingLineEl = null;
   pinnedToBottom = true;
+  welcome.hidden = true;
+  logScroller.classList.remove("chat-empty");
   eventLog.innerHTML = "";
   emptyState.hidden = false;
   eventLog.appendChild(emptyState);
@@ -2306,6 +2334,7 @@ function clearAndReplayEventLog(tab: TabState): void {
   startSessionBtn.disabled = tab.editingSession ? false : hasSession;
   startSessionBtn.textContent = tab.editingSession ? "Apply changes" : hasSession ? "Starting…" : "Start session";
   taskInput.disabled = !hasSession;
+  updateWelcome();
   attachFileBtn.disabled = !hasSession;
   // Only gated on having a session at all — a backgrounded tab whose task is
   // still in flight does NOT need Run disabled the way it used to: clicking
@@ -2721,6 +2750,7 @@ runTaskBtn.addEventListener("click", async () => {
 
   if (task.trim()) {
     logLine(task, "log-task");
+    updateWelcome();
     // Stored as a replayable event, not just written straight to the shared
     // DOM, so switching away from this tab mid-task and back reconstructs
     // the user's own sent message too — not just the agent's side of the
