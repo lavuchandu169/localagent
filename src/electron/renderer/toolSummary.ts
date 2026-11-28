@@ -86,6 +86,8 @@ export function fullCallText(name: string, args: Record<string, unknown>): strin
 /** The words for the approval card of a skill or a project instructions file. */
 export interface SkillApprovalText {
   intro: string;
+  /** Every other field the agent acts on, in plain words: the id, what makes it run, what it replaces. */
+  details: string[];
   /** The whole file text, never shortened: what the person approves is what the model will follow. */
   body: string;
   question: string;
@@ -98,8 +100,14 @@ export function describeSkillApproval(name: string, args: Record<string, unknown
   if (name !== "load_skill" || typeof args.body !== "string") return null;
   const file = typeof args.name === "string" && args.name.trim() ? makeHiddenCharactersVisible(args.name.trim()) : "a file";
   const body = makeHiddenCharactersVisible(args.body);
+  const details: string[] = [];
+  if (typeof args.id === "string" && args.id !== "project-instructions") details.push(`Skill id: ${makeHiddenCharactersVisible(args.id)}`);
+  if (typeof args.description === "string" && args.description.trim()) details.push(`Description: ${makeHiddenCharactersVisible(shorten(args.description))}`);
+  if (Array.isArray(args.triggers) && args.triggers.length > 0) details.push(`Runs when the task mentions: ${args.triggers.map((t) => makeHiddenCharactersVisible(String(t))).join(", ")}`);
+  if (args.overridesBuiltin === true) details.push(`This replaces the built-in skill with the same id${typeof args.id === "string" ? ` (${makeHiddenCharactersVisible(args.id)})` : ""}.`);
   if (args.id === "project-instructions") {
     return {
+      details,
       intro: `This project has instructions in ${file}. If you use them, the model follows them for this whole session. Use them only if you trust this project.`,
       body,
       question: "Use these instructions?",
@@ -108,6 +116,7 @@ export function describeSkillApproval(name: string, args: Record<string, unknown
     };
   }
   return {
+    details,
     intro: `This project has a skill called ${file}. If you use it, the model can follow it when it fits the task. Use it only if you trust this project.`,
     body,
     question: "Use this skill?",

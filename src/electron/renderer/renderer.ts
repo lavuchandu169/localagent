@@ -1608,11 +1608,29 @@ function renderEvent(event: AgentEvent): void {
         intro.className = "tool-card-intro";
         intro.textContent = skillText.intro;
         card.appendChild(intro);
+        for (const line of skillText.details) {
+          const detail = document.createElement("div");
+          detail.className = "tool-card-detail";
+          detail.textContent = line;
+          card.appendChild(detail);
+        }
       }
       const fullCall = document.createElement("pre");
       fullCall.className = "tool-card-full";
       fullCall.textContent = skillText ? skillText.body : fullCallText(event.call.name, event.call.arguments);
       card.appendChild(fullCall);
+      if (skillText) {
+        // The plain card is a summary. The whole call, field by field, stays one click away.
+        const raw = document.createElement("details");
+        raw.className = "tool-card-raw";
+        const rawSummary = document.createElement("summary");
+        rawSummary.textContent = "Show the whole call";
+        const rawText = document.createElement("pre");
+        rawText.className = "tool-card-full";
+        rawText.textContent = fullCallText(event.call.name, event.call.arguments);
+        raw.append(rawSummary, rawText);
+        card.appendChild(raw);
+      }
       if (containsHiddenCharacters(JSON.stringify(event.call.arguments) + event.call.name)) {
         const warning = document.createElement("div");
         warning.className = "tool-card-warning";

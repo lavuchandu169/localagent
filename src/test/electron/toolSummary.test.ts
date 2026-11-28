@@ -74,6 +74,16 @@ console.log("\nproject instructions and skills in plain words:");
   check("a hidden character in the file is shown as a code", !describeSkillApproval("load_skill", { ...args, body: "a\u202Eb" })!.body.includes("\u202E"));
   check("a hidden character in the file name is shown as a code", !describeSkillApproval("load_skill", { ...args, name: "A\u202EM.md" })!.intro.includes("\u202E"));
   check("a skill gets its own question", describeSkillApproval("load_skill", { id: "deploy", name: "Deploy", body: "x" })?.question === "Use this skill?");
+  const skill = { id: "deploy", name: "Deploy helper", description: "Pushes a release", triggers: ["deploy", "release"], body: "do it", source: "user", overridesBuiltin: true };
+  const sd = describeSkillApproval("load_skill", skill)!;
+  check("a skill's real id is shown next to its name", sd.details.some((l) => l === "Skill id: deploy"));
+  check("what makes a skill run is shown", sd.details.some((l) => l === "Runs when the task mentions: deploy, release"));
+  check("a skill that replaces a built-in one says so", sd.details.some((l) => /replaces the built-in skill/.test(l) && l.includes("deploy")));
+  check("a skill's description is shown", sd.details.some((l) => l.includes("Pushes a release")));
+  check("a skill that replaces nothing does not claim to", !describeSkillApproval("load_skill", { ...skill, overridesBuiltin: false })!.details.some((l) => /replaces/.test(l)));
+  check("hidden characters in the id, triggers and description are shown as codes", !JSON.stringify(describeSkillApproval("load_skill", { ...skill, id: "d\u202Ex", triggers: ["a\u200Bb"], description: "q\u202Er" })!.details).match(/[\u202E\u200B]/));
+  check("project instructions show no skill id line", describeSkillApproval("load_skill", args)!.details.every((l) => !l.startsWith("Skill id")));
+  check("project instructions with triggers and a description list them too", describeSkillApproval("load_skill", { ...args, description: "Standing rules", triggers: ["x"] })!.details.length === 2);
   check("another tool is not described this way", describeSkillApproval("run_command", { command: "ls" }) === null);
   check("a load_skill with no body is not described this way", describeSkillApproval("load_skill", { id: "x" }) === null);
 }
