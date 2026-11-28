@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.192 — 2026-11-28
+
+- Merge branch 'secaudit'
+
 ## v0.1.0-beta.191 — 2026-11-28
 
 - Check an answer against the project: send back invented file names and code from unread files

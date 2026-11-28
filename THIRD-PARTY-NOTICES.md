@@ -35739,7 +35739,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## @hono/node-server@2.1.1
+## @hono/node-server@2.1.11
 
 **License:** MIT  ·  **Repository:** https://github.com/honojs/node-server
 
@@ -36818,7 +36818,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## body-parser@2.3.0
+## body-parser@2.4.0
 
 **License:** MIT  ·  **Repository:** https://github.com/expressjs/body-parser
 
@@ -38469,7 +38469,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org>
 ```
 
-## fast-uri@3.1.8
+## fast-uri@3.1.9
 
 **License:** BSD-3-Clause  ·  **Repository:** https://github.com/fastify/fast-uri
 
@@ -38967,7 +38967,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## hono@4.13.13
+## hono@4.13.23
 
 **License:** MIT  ·  **Repository:** https://github.com/honojs/hono
 
@@ -39141,7 +39141,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## ip-address@10.7.3
+## ip-address@10.7.7
 
 **License:** MIT  ·  **Repository:** https://github.com/beaugunderson/ip-address
 
@@ -40837,7 +40837,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## qs@6.16.0
+## qs@6.17.1
 
 **License:** BSD-3-Clause  ·  **Repository:** https://github.com/ljharb/qs
 
@@ -42827,7 +42827,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## zod@3.25.76
+## zod@4.6.7
 
 **License:** MIT  ·  **Repository:** https://github.com/colinhacks/zod
 
