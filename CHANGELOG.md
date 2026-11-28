@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.193 — 2026-11-28
+
+- Show every field of a skill in its approval card, not only the file text
+
 ## v0.1.0-beta.192 — 2026-11-28
 
 - Merge branch 'secaudit'
