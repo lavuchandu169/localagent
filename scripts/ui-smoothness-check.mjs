@@ -61,6 +61,10 @@ const BUDGETS = {
   "view moved while the reader was scrolled up (px)": { value: (m) => m.reader.topAfterDone, max: 40 },
   "gap from the end after sending a message (px)": { value: (m) => m.reader.gapAfterSend, max: 40 },
   "example chips shown for a new session (1 = yes)": { value: (m) => (m.chipsVisible ? 1 : 0), min: 1 },
+  "greeting shown in a new empty chat (1 = yes)": { value: (m) => (m.welcomeShown ? 1 : 0), min: 1 },
+  "greeting gone after the first message (1 = yes)": { value: (m) => (m.welcomeGoneAfterSend ? 1 : 0), min: 1 },
+  "tool card reads in plain words (1 = yes)": { value: (m) => (/^Listed /.test(m.toolTitle ?? "") ? 1 : 0), min: 1 },
+  "permission lines for allowed calls": { value: (m) => m.permissionLines, max: 0 },
 };
 
 const ANSWER = [
@@ -81,11 +85,21 @@ function startFakeModel() {
       return;
     }
     if (req.method === "POST" && req.url?.endsWith("/chat/completions")) {
-      req.resume();
+      let body = "";
+      req.on("data", (d) => (body += d));
       req.on("end", () => {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
         let i = 0;
         const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+        // The first request of the conversation asks to list the folder; every later one answers.
+        const hasToolResult = (JSON.parse(body || "{}").messages ?? []).some((m) => m.role === "tool");
+        if (!hasToolResult) {
+          send({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call1", type: "function", function: { name: "list_directory", arguments: '{"path":"."}' } }] } }] });
+          send({ choices: [{ delta: {}, finish_reason: "tool_calls" }] });
+          res.write("data: [DONE]\n\n");
+          res.end();
+          return;
+        }
         const timer = setInterval(() => {
           if (i >= ANSWER.length) {
             clearInterval(timer);
@@ -130,6 +144,7 @@ try {
   await page.waitForSelector("#task-input:not([disabled])", { timeout: 20000 });
   await shot("02-ready");
   const chipsVisible = await page.locator("#example-prompts").isVisible();
+  const welcomeShown = await page.locator("#welcome").isVisible();
 
   await page.evaluate(() => {
     window.__m = { frames: [], long: [], shift: 0 };
@@ -147,6 +162,7 @@ try {
   await page.evaluate(() => { window.__m.frames.length = 0; });
   await page.press("#task-input", "Enter");
   await page.waitForTimeout(2500);
+  const welcomeGoneAfterSend = !(await page.locator("#welcome").isVisible());
   await shot("03-streaming");
   await finished();
   await page.waitForTimeout(600);
@@ -173,7 +189,9 @@ try {
   const gapAfterSend = await gap();
   await finished();
 
-  const m = { ...metrics, logScrollGap, chipsVisible, reader: { topAfterDone, gapAfterSend } };
+  const toolTitle = await page.locator(".tool-card-title").first().textContent().catch(() => null);
+  const permissionLines = await page.evaluate(() => [...document.querySelectorAll(".log-status")].filter((e) => e.textContent?.includes("[permission]")).length);
+  const m = { ...metrics, logScrollGap, chipsVisible, welcomeShown, welcomeGoneAfterSend, toolTitle, permissionLines, reader: { topAfterDone, gapAfterSend } };
   let failed = 0;
   for (const [name, b] of Object.entries(BUDGETS)) {
     const v = b.value(m);

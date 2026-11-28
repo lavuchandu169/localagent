@@ -1,0 +1,33 @@
+import { summarizeToolCall } from "../../electron/renderer/toolSummary.js";
+
+let failures = 0;
+function check(name: string, cond: boolean) {
+  if (cond) console.log(`  ok - ${name}`);
+  else {
+    failures++;
+    console.error(`  FAIL - ${name}`);
+  }
+}
+
+console.log("summarizeToolCall:");
+check("a read while running", summarizeToolCall("read_file", { path: "src/math.js" }, false) === "Reading src/math.js");
+check("a read when done", summarizeToolCall("read_file", { path: "src/math.js" }, true) === "Read src/math.js");
+check("a command", summarizeToolCall("run_command", { command: "node test/math.test.js" }, true) === "Ran node test/math.test.js");
+check("a search", summarizeToolCall("grep", { pattern: "MAX_", path: "src" }, true) === "Searched for MAX_");
+check("a web search", summarizeToolCall("web_search", { query: "node fs" }, false) === "Searching the web for node fs");
+check("a listing with no path means the workspace folder", summarizeToolCall("list_directory", {}, true) === "Listed the workspace folder");
+check("a listing of . means the workspace folder", summarizeToolCall("list_directory", { path: "." }, false) === "Listing the workspace folder");
+check("a listing of a real folder names it", summarizeToolCall("list_directory", { path: "src" }, true) === "Listed src");
+check("a known tool with no detail gives just the verb", summarizeToolCall("read_file", {}, false) === "Reading");
+check("a long detail is cut with an ellipsis", summarizeToolCall("run_command", { command: "x".repeat(300) }, true).length < 110 && summarizeToolCall("run_command", { command: "x".repeat(300) }, true).endsWith("…"));
+check("line breaks in a command become spaces", summarizeToolCall("run_command", { command: "echo a\necho b" }, true) === "Ran echo a echo b");
+check("an unknown tool keeps its name and arguments", summarizeToolCall("github_create_issue", { title: "Bug" }, true) === 'github_create_issue({"title":"Bug"})');
+check("an unknown tool with no arguments is just its name", summarizeToolCall("ping", {}, true) === "ping");
+check("a non-string argument does not throw", summarizeToolCall("read_file", { path: 5 as unknown as string }, true) === "Read");
+check("an argument that cannot be turned into JSON does not throw", (() => { const a: Record<string, unknown> = {}; a.self = a; return summarizeToolCall("mystery", a, true) === "mystery"; })());
+
+if (failures > 0) {
+  console.error(`\n${failures} check(s) failed.`);
+  process.exit(1);
+}
+console.log("\nAll tests passed.");

@@ -2004,7 +2004,47 @@ label .hint-text {
   color: var(--text-dim);
 }
 
+/* The greeting for a new, empty conversation. It sits over the log, centered,
+   and the technical "Session started" line is hidden while it shows. */
+#welcome {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 24px 6vh;
+  text-align: center;
+  pointer-events: none;
+  animation: card-in 0.3s ease;
+}
+
+#welcome[hidden] {
+  display: none;
+}
+
+#welcome-title {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+#welcome-detail {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+#log-section.chat-empty #event-log .log-status {
+  display: none;
+}
+
 #log-section {
+  position: relative;
   flex: 1;
   overflow-y: auto;
   padding: 0;
@@ -2379,9 +2419,15 @@ label .hint-text {
   color: var(--text-dim);
   display: flex;
   align-items: flex-start;
-  gap: 7px;
-  font-size: 11.5px;
-  font-family: var(--font-mono);
+  gap: 8px;
+  font-size: 12.5px;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+
+.tool-card-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .pulse-dot {
@@ -2391,6 +2437,10 @@ label .hint-text {
   flex-shrink: 0;
   margin-top: 3px;
   background: var(--text-dim);
+}
+
+.tool-card .pulse-dot {
+  margin-top: 6px;
 }
 
 .tool-card.pending .pulse-dot {
