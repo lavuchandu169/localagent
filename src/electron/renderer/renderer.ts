@@ -44,8 +44,8 @@ import { initFreellmapiFallbackPanel, openFreellmapiFallbackPanel, closeFreellma
 import { byId, errorMessage, withBusyLabel } from "./domHelpers.js";
 import { createFrameCoalescer } from "./rafCoalesce.js";
 import { createStreamRenderer } from "./streamRender.js";
-import { summarizeToolCall, fullCallText } from "./toolSummary.js";
-import { isNearBottom } from "./streamScroll.js";
+import { summarizeToolCall, fullCallText, containsHiddenCharacters } from "./toolSummary.js";
+import { nextPinned } from "./streamScroll.js";
 import { createDebouncer } from "./debounce.js";
 import { formatDoneLine } from "./doneLine.js";
 import { formatPerfBadge } from "./perfBadge.js";
@@ -488,6 +488,8 @@ let streamingRaw = "";
 let thinkingLineEl: HTMLElement | null = null;
 /** False once the reader scrolls up during a reply: the log then stops following the end. */
 let pinnedToBottom = true;
+/** Where the app itself last scrolled the log to. A scroll event above this is the reader's own. */
+let lastAutoScrollTop = 0;
 const streamingToolCards: HTMLElement[] = [];
 let toolCallsSeenThisTurn = 0;
 const tabRegistry: TabRegistry = createTabRegistry();
@@ -1339,12 +1341,15 @@ chooseWorkspaceBtn.addEventListener("click", async () => {
 const scrollEventLogToBottom = createFrameCoalescer(() => {
   // "instant", not the log's own smooth scrolling: a smooth scroll restarts on every
   // streamed frame and never reaches the end while text is still arriving.
-  if (pinnedToBottom) logScroller.scrollTo({ top: logScroller.scrollHeight, behavior: "instant" as ScrollBehavior });
+  if (pinnedToBottom) {
+    lastAutoScrollTop = Math.max(0, logScroller.scrollHeight - logScroller.clientHeight);
+    logScroller.scrollTo({ top: logScroller.scrollHeight, behavior: "instant" as ScrollBehavior });
+  }
 });
 logScroller.addEventListener(
   "scroll",
   () => {
-    pinnedToBottom = isNearBottom(logScroller.scrollHeight, logScroller.scrollTop, logScroller.clientHeight);
+    pinnedToBottom = nextPinned({ pinned: pinnedToBottom, scrollTop: logScroller.scrollTop, lastAutoTop: lastAutoScrollTop, scrollHeight: logScroller.scrollHeight, clientHeight: logScroller.clientHeight });
   },
   { passive: true }
 );
@@ -1600,6 +1605,12 @@ function renderEvent(event: AgentEvent): void {
       fullCall.className = "tool-card-full";
       fullCall.textContent = fullCallText(event.call.name, event.call.arguments);
       card.appendChild(fullCall);
+      if (containsHiddenCharacters(JSON.stringify(event.call.arguments) + event.call.name)) {
+        const warning = document.createElement("div");
+        warning.className = "tool-card-warning";
+        warning.textContent = "This call contains invisible or direction-changing characters. They are shown above as \\uXXXX codes. Check them before you approve.";
+        card.appendChild(warning);
+      }
       const prompt = document.createElement("div");
       prompt.className = "permission-prompt";
       const approve = document.createElement("button");

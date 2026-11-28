@@ -58,7 +58,8 @@ const BUDGETS = {
   "long tasks (over 50 ms of script)": { value: (m) => m.longTasks, max: 2 },
   "layout shift": { value: (m) => m.layoutShift, max: 0.05 },
   "gap from the end after a reply (px)": { value: (m) => m.logScrollGap, max: 40 },
-  "view moved while the reader was scrolled up (px)": { value: (m) => m.reader.topAfterDone, max: 40 },
+  "view moved during a reply while the reader was scrolled up (px)": { value: (m) => m.reader.heldTop, max: 40 },
+  "view moved at the end of a reply while the reader was scrolled up (px)": { value: (m) => m.reader.topAfterDone, max: 40 },
   "gap from the end after sending a message (px)": { value: (m) => m.reader.gapAfterSend, max: 40 },
   "example chips shown for a new session (1 = yes)": { value: (m) => (m.chipsVisible ? 1 : 0), min: 1 },
   "greeting shown in a new empty chat (1 = yes)": { value: (m) => (m.welcomeShown ? 1 : 0), min: 1 },
@@ -66,6 +67,7 @@ const BUDGETS = {
   "tool card reads in plain words (1 = yes)": { value: (m) => (/^Listed /.test(m.toolTitle ?? "") ? 1 : 0), min: 1 },
   "permission lines for allowed calls": { value: (m) => m.permissionLines, max: 0 },
   "approval card shows the end of a long command (1 = yes)": { value: (m) => (m.approvalShowsTail ? 1 : 0), min: 1 },
+  "approval card shows hidden characters as codes and warns (1 = yes)": { value: (m) => (m.approvalShowsHiddenAsCodes ? 1 : 0), min: 1 },
 };
 const TAIL_MARKER = "THE_HIDDEN_TAIL_MARKER";
 
@@ -101,7 +103,7 @@ function startFakeModel() {
         const toolResultAfterLastUser = messages.slice(lastUser + 1).some((m) => m.role === "tool");
         if (askedForLongCommand && !toolResultAfterLastUser) {
           // A command that needs approval, with its end far beyond a short title.
-          const command = "echo hello " + "a".repeat(200) + " ; echo THE_HIDDEN_TAIL_MARKER";
+          const command = "echo hello \u202Etxt.sh " + "a".repeat(200) + " ; echo THE_HIDDEN_TAIL_MARKER"; // with a right-to-left override inside
           send({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call2", type: "function", function: { name: "run_command", arguments: JSON.stringify({ command }) } }] } }] });
           send({ choices: [{ delta: {}, finish_reason: "tool_calls" }] });
           res.write("data: [DONE]\n\n");
@@ -201,6 +203,7 @@ try {
   await page.waitForTimeout(3000);
   await page.evaluate(() => { document.querySelector("#log-section").scrollTop = 0; });
   await page.waitForTimeout(1500);
+  const heldTop = await scrollTop();
   await finished();
   await page.waitForTimeout(500);
   const topAfterDone = await scrollTop();
@@ -216,12 +219,15 @@ try {
   await page.fill("#task-input", "Run it please. LONGCMD");
   await page.press("#task-input", "Enter");
   await page.waitForSelector(".approve-btn:not([disabled])", { timeout: 20000 });
-  const approvalShowsTail = ((await page.locator(".tool-card-full").last().textContent({ timeout: 2000 }).catch(() => "")) ?? "").includes(TAIL_MARKER);
+  const approvalText = (await page.locator(".tool-card-full").last().textContent({ timeout: 2000 }).catch(() => "")) ?? "";
+  const approvalShowsTail = approvalText.includes(TAIL_MARKER);
+  const warned = (await page.locator(".tool-card-warning").count()) > 0;
+  const approvalShowsHiddenAsCodes = approvalText.includes("\\u202E") && !approvalText.includes("\u202E") && warned;
   await shot("05-approval");
   await page.click(".deny-btn:not([disabled])");
   await finished();
 
-  const m = { ...metrics, logScrollGap, approvalShowsTail, chipsVisible, welcomeShown, welcomeGoneAfterSend, toolTitle, permissionLines, reader: { topAfterDone, gapAfterSend } };
+  const m = { ...metrics, logScrollGap, approvalShowsTail, approvalShowsHiddenAsCodes, chipsVisible, welcomeShown, welcomeGoneAfterSend, toolTitle, permissionLines, reader: { heldTop, topAfterDone, gapAfterSend } };
   let failed = 0;
   for (const [name, b] of Object.entries(BUDGETS)) {
     const v = b.value(m);
