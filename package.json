@@ -23,7 +23,8 @@
     "package:mac": "npm run build && npm run rebuild:native && electron-builder --mac",
     "package:win": "npm run build && npm run rebuild:native && electron-builder --win",
     "package:all": "npm run build && npm run rebuild:native && electron-builder -mw",
-    "eval:real": "node scripts/real-model-eval.mjs"
+    "eval:real": "node scripts/real-model-eval.mjs",
+    "check:ui": "node scripts/ui-smoothness-check.mjs"
   },
   "build": {
     "appId": "com.chandulavu.localagent",
