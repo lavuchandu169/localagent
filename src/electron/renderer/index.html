@@ -32,13 +32,13 @@
 
     <div id="app-shell">
       <nav id="activity-bar" aria-label="Panels">
-        <button id="sidebar-toggle" class="activity-icon" aria-pressed="false" title="Show/hide the sessions sidebar (Ctrl+B / ⌘B)" aria-label="Show/hide the sessions sidebar">☰</button>
-        <button id="new-session-rail-btn" class="activity-icon" title="Start a new session — works even with the sidebar collapsed" aria-label="Start a new session">✎</button>
-        <button id="command-palette-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="Jump to a session or open a panel (Ctrl+K / ⌘K)" aria-label="Command palette">🔎</button>
-        <button id="settings-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="Settings" aria-label="Settings">⚙</button>
-        <button id="about-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="About" aria-label="About">?</button>
-        <button id="mcp-servers-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="MCP Servers" aria-label="MCP Servers">🔌</button>
-        <button id="organization-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="Organization" aria-label="Organization">🏢</button>
+        <button id="sidebar-toggle" class="activity-icon" aria-pressed="false" title="Show/hide the sessions sidebar (Ctrl+B / ⌘B)" aria-label="Show/hide the sessions sidebar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+        <button id="new-session-rail-btn" class="activity-icon" title="Start a new session — works even with the sidebar collapsed" aria-label="Start a new session"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+        <button id="command-palette-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="Jump to a session or open a panel (Ctrl+K / ⌘K)" aria-label="Command palette"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+        <button id="settings-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="Settings" aria-label="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9"/><path d="M17 6h3"/><circle cx="15" cy="6" r="2"/><path d="M4 12h3"/><path d="M11 12h9"/><circle cx="9" cy="12" r="2"/><path d="M4 18h11"/><path d="M19 18h1"/><circle cx="17" cy="18" r="2"/></svg></button>
+        <button id="about-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="About" aria-label="About"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7"/><path d="M12 17h.01"/></svg></button>
+        <button id="mcp-servers-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="MCP Servers" aria-label="MCP Servers"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v4"/></svg></button>
+        <button id="organization-toggle" class="activity-icon" aria-expanded="false" aria-haspopup="true" title="Organization" aria-label="Organization"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 8h.01M15 8h.01M9 12h.01M15 12h.01M10 21v-4h4v4"/></svg></button>
       </nav>
 
       <aside id="sidebar">
@@ -538,7 +538,7 @@
           </div>
           <div id="attachment-chips" hidden></div>
           <div class="row" id="composer-row">
-            <button id="attach-file" type="button" disabled title="Attach a file (text or image)" aria-label="Attach a file">📎</button>
+            <button id="attach-file" type="button" disabled title="Attach a file (text or image)" aria-label="Attach a file"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4L15 7"/></svg></button>
             <textarea id="task-input" placeholder="Describe the task…" disabled></textarea>
             <button id="stop-task" type="button" hidden title="Stop the running task">Stop</button>
             <button id="run-task" class="primary" disabled>Run</button>
