@@ -173,6 +173,30 @@ async function main() {
     );
   }
 
+  console.log("\ngrepTool: a path that is a file searches that file instead of throwing (seen with a real model: the whole task ended with 'spawn ENOTDIR'):");
+  {
+    await fs.mkdir(path.join(root, "sub"), { recursive: true });
+    await fs.writeFile(path.join(root, "sub", "one.js"), "function target() {}\nconst other = 1;\n", "utf-8");
+    await fs.writeFile(path.join(root, "sub", "two.js"), "function target() {}\n", "utf-8");
+    let threw = false;
+    let result: Awaited<ReturnType<typeof grepTool.execute>> | undefined;
+    try {
+      result = await grepTool.execute({ pattern: "function target", path: "sub/one.js" }, ctx);
+    } catch {
+      threw = true;
+    }
+    check("it does not throw", !threw);
+    check("it finds the match in that file", !!result && result.ok && result.output?.matches.includes("one.js:1:") === true);
+    check("it does not search the other files next to it", !!result && result.ok && !result.output?.matches.includes("two.js"));
+    const none = await grepTool.execute({ pattern: "nothing_here", path: "sub/one.js" }, ctx);
+    check("no match in the file is a normal empty result", none.ok && none.output?.matches === "(no matches)");
+    await fs.writeFile(path.join(root, ".env"), "TOKEN_ABC=1\n", "utf-8");
+    const env = await grepTool.execute({ pattern: "TOKEN_ABC", path: ".env" }, ctx);
+    check("a protected file named as the path is still not searched", env.ok && !env.output?.matches.includes("TOKEN_ABC"));
+    const bad = await grepTool.execute({ pattern: "(", path: "sub/one.js" }, ctx);
+    check("a bad pattern on a file is a clean error", !bad.ok && typeof bad.error === "string");
+  }
+
   await fs.rm(root, { recursive: true, force: true });
 
   console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);

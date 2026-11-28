@@ -29,10 +29,16 @@ export function buildRipgrepArgs(pattern: string): string[] {
 
 function tryRipgrep(pattern: string, cwd: string): Promise<string | null> {
   return new Promise((resolve) => {
-    const proc = spawn("rg", buildRipgrepArgs(pattern), { cwd });
+    let proc: ReturnType<typeof spawn>;
+    try {
+      proc = spawn("rg", buildRipgrepArgs(pattern), { cwd });
+    } catch {
+      resolve(null); // spawn can throw at once (for example when cwd is not a directory)
+      return;
+    }
     let out = "";
     let failed = false;
-    proc.stdout.on("data", (d) => (out += d.toString()));
+    proc.stdout?.on("data", (d) => (out += d.toString()));
     proc.on("error", () => {
       failed = true;
       resolve(null);
@@ -87,7 +93,7 @@ async function looksBinary(abs: string): Promise<boolean> {
  * work to get there wasn't. `done` short-circuits both the directory
  * recursion and the per-file loop the moment the cap is hit.
  */
-async function jsFallbackGrep(pattern: string, root: string): Promise<string> {
+async function jsFallbackGrep(pattern: string, root: string, onlyName?: string): Promise<string> {
   const re = new RegExp(pattern);
   const lines: string[] = [];
   async function walk(dir: string) {
@@ -95,6 +101,7 @@ async function jsFallbackGrep(pattern: string, root: string): Promise<string> {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     for (const e of entries) {
       if (lines.length >= MAX_MATCHES) return;
+      if (onlyName !== undefined && e.name !== onlyName) continue;
       if (IGNORE.has(e.name)) continue;
       if (e.isSymbolicLink()) continue;
       const abs = path.join(dir, e.name);
@@ -124,13 +131,13 @@ async function jsFallbackGrep(pattern: string, root: string): Promise<string> {
 
 export const grepTool: Tool<Input, { matches: string }> = {
   name: "grep",
-  description: "Search file contents for a regex pattern within the workspace.",
+  description: "Search file contents for a regex pattern within the workspace, or within one file when path is a file.",
   permission: "READ",
   inputSchema: {
     type: "object",
     properties: {
       pattern: { type: "string", description: "Regex pattern to search for" },
-      path: { type: "string", description: "Subdirectory to restrict search to, default '.'" },
+      path: { type: "string", description: "Subdirectory or file to restrict search to, default '.'" },
     },
     required: ["pattern"],
   },
@@ -143,6 +150,18 @@ export const grepTool: Tool<Input, { matches: string }> = {
       return { ok: false, output: null, error: resolved.error };
     }
     const root = resolved.abs;
+    // A model often passes one file as the path. Search just that file with
+    // the JS search, which applies the protected-path check (ripgrep given a
+    // file by name would not skip a protected file).
+    const target = await fs.stat(root).catch(() => null);
+    if (target?.isFile()) {
+      try {
+        const matches = await jsFallbackGrep(input.pattern, path.dirname(root), path.basename(root));
+        return { ok: true, output: { matches: redactSecrets(matches) || "(no matches)" } };
+      } catch (err: any) {
+        return { ok: false, output: null, error: `Invalid regex pattern: ${err.message}` };
+      }
+    }
     let result = await tryRipgrep(input.pattern, root);
     if (result === null) {
       // Code-review finding: jsFallbackGrep's `new RegExp(pattern)` had no
