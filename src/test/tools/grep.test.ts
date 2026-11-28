@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import os from "node:os";
 import path from "node:path";
-import { grepTool, buildRipgrepArgs } from "../../tools/grep.js";
+import { grepTool, buildRipgrepArgs, dropProtectedLines } from "../../tools/grep.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -195,6 +195,36 @@ async function main() {
     check("a protected file named as the path is still not searched", env.ok && !env.output?.matches.includes("TOKEN_ABC"));
     const bad = await grepTool.execute({ pattern: "(", path: "sub/one.js" }, ctx);
     check("a bad pattern on a file is a clean error", !bad.ok && typeof bad.error === "string");
+  }
+
+  console.log("\ngrepTool: protected folders stay protected when the path names the file or the folder (security review finding):");
+  {
+    await fs.mkdir(path.join(root, ".aws"), { recursive: true });
+    await fs.writeFile(path.join(root, ".aws", "config"), "region = SECRET_REGION_VALUE\n", "utf-8");
+    await fs.mkdir(path.join(root, "deploy", ".ssh"), { recursive: true });
+    await fs.writeFile(path.join(root, "deploy", ".ssh", "known"), "host SECRET_HOST_VALUE\n", "utf-8");
+    const file = await grepTool.execute({ pattern: "SECRET_REGION_VALUE", path: ".aws/config" }, ctx);
+    check("a file inside .aws/ named as the path finds nothing", file.ok && !file.output?.matches.includes("SECRET_REGION_VALUE"));
+    const dir = await grepTool.execute({ pattern: "SECRET_REGION_VALUE", path: ".aws" }, ctx);
+    check("the .aws folder named as the path finds nothing", dir.ok && !dir.output?.matches.includes("SECRET_REGION_VALUE"));
+    const nested = await grepTool.execute({ pattern: "SECRET_HOST_VALUE", path: "deploy/.ssh/known" }, ctx);
+    check("a nested .ssh/ file named as the path finds nothing", nested.ok && !nested.output?.matches.includes("SECRET_HOST_VALUE"));
+    const nestedDir = await grepTool.execute({ pattern: "SECRET_HOST_VALUE", path: "deploy/.ssh" }, ctx);
+    check("a nested .ssh folder named as the path finds nothing", nestedDir.ok && !nestedDir.output?.matches.includes("SECRET_HOST_VALUE"));
+    const whole = await grepTool.execute({ pattern: "SECRET_(REGION|HOST)_VALUE" }, ctx);
+    check("a search of the whole workspace finds neither", whole.ok && !/SECRET_(REGION|HOST)_VALUE/.test(whole.output?.matches ?? ""));
+    await fs.rm(path.join(root, ".aws"), { recursive: true, force: true });
+    await fs.rm(path.join(root, "deploy"), { recursive: true, force: true });
+  }
+
+  console.log("\ndropProtectedLines: ripgrep output never carries a protected file:");
+  {
+    const out = ["./src/a.ts:3:keep", "./.env:1:TOKEN=1", "keys/id_rsa:2:PRIVATE", "notes.txt:9:a:12:b", "src/b.ts:4:ok"].join("\n");
+    const kept = dropProtectedLines(out, "").split("\n");
+    check("normal lines stay", kept.includes("./src/a.ts:3:keep") && kept.includes("src/b.ts:4:ok") && kept.includes("notes.txt:9:a:12:b"));
+    check("protected files are dropped", !kept.some((l) => l.includes("TOKEN=1") || l.includes("PRIVATE")));
+    check("the searched folder counts: a result under .ssh/ is dropped", dropProtectedLines("known:1:x", "deploy/.ssh") === "");
+    check("a line with no path is kept", dropProtectedLines("plain text", "") === "plain text");
   }
 
   await fs.rm(root, { recursive: true, force: true });

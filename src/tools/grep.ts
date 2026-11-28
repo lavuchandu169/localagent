@@ -51,6 +51,19 @@ function tryRipgrep(pattern: string, cwd: string): Promise<string | null> {
   });
 }
 
+/** Drops ripgrep result lines ("path:line:text") that belong to a protected file. `baseRel` is the searched folder, from the workspace root. */
+export function dropProtectedLines(output: string, baseRel: string): string {
+  return output
+    .split("\n")
+    .filter((line) => {
+      const file = /^(.*?):\d+:/.exec(line)?.[1];
+      if (file === undefined) return true;
+      const fromRoot = [baseRel, file.replace(/^\.\//, "")].filter(Boolean).join("/");
+      return !isProtectedPath(fromRoot);
+    })
+    .join("\n");
+}
+
 const MAX_MATCHES = 200;
 
 // Performance finding (code-review-and-quality pass): the JS fallback loads
@@ -93,7 +106,7 @@ async function looksBinary(abs: string): Promise<boolean> {
  * work to get there wasn't. `done` short-circuits both the directory
  * recursion and the per-file loop the moment the cap is hit.
  */
-async function jsFallbackGrep(pattern: string, root: string, onlyName?: string): Promise<string> {
+async function jsFallbackGrep(pattern: string, root: string, onlyName?: string, baseRel = ""): Promise<string> {
   const re = new RegExp(pattern);
   const lines: string[] = [];
   async function walk(dir: string) {
@@ -106,7 +119,9 @@ async function jsFallbackGrep(pattern: string, root: string, onlyName?: string):
       if (e.isSymbolicLink()) continue;
       const abs = path.join(dir, e.name);
       const rel = path.relative(root, abs).split(path.sep).join("/");
-      if (isProtectedPath(rel)) continue;
+      // The protected-path patterns include directory prefixes (".ssh/", ".aws/"), so the
+      // check needs the path from the workspace root, not from the folder being searched.
+      if (isProtectedPath(baseRel ? `${baseRel}/${rel}` : rel)) continue;
       if (e.isDirectory()) {
         await walk(abs);
       } else {
@@ -150,19 +165,26 @@ export const grepTool: Tool<Input, { matches: string }> = {
       return { ok: false, output: null, error: resolved.error };
     }
     const root = resolved.abs;
+    const realWorkspace = await fs.realpath(ctx.workspaceRoot).catch(() => path.resolve(ctx.workspaceRoot));
+    const baseRel = path.relative(realWorkspace, root).split(path.sep).join("/");
+    // Searching a protected file, or a folder inside a protected folder, finds nothing.
+    if (baseRel && (isProtectedPath(baseRel) || isProtectedPath(`${baseRel}/`))) {
+      return { ok: true, output: { matches: "(no matches)" } };
+    }
     // A model often passes one file as the path. Search just that file with
     // the JS search, which applies the protected-path check (ripgrep given a
     // file by name would not skip a protected file).
     const target = await fs.stat(root).catch(() => null);
     if (target?.isFile()) {
       try {
-        const matches = await jsFallbackGrep(input.pattern, path.dirname(root), path.basename(root));
+        const matches = await jsFallbackGrep(input.pattern, path.dirname(root), path.basename(root), path.relative(realWorkspace, path.dirname(root)).split(path.sep).join("/"));
         return { ok: true, output: { matches: redactSecrets(matches) || "(no matches)" } };
       } catch (err: any) {
         return { ok: false, output: null, error: `Invalid regex pattern: ${err.message}` };
       }
     }
     let result = await tryRipgrep(input.pattern, root);
+    if (result !== null) result = dropProtectedLines(result, baseRel);
     if (result === null) {
       // Code-review finding: jsFallbackGrep's `new RegExp(pattern)` had no
       // try/catch. grep is a READ tool, auto-allowed in every permission
@@ -175,7 +197,7 @@ export const grepTool: Tool<Input, { matches: string }> = {
       // sessionRegistry.ts's top-level handler caught the resulting
       // SyntaxError, so one bad pattern ended the whole task.
       try {
-        result = await jsFallbackGrep(input.pattern, root);
+        result = await jsFallbackGrep(input.pattern, root, undefined, baseRel);
       } catch (err: any) {
         return { ok: false, output: null, error: `Invalid regex pattern: ${err.message}` };
       }
