@@ -14,6 +14,25 @@ function countOccurrences(content: string, needle: string): number {
   return count;
 }
 
+const MAX_HINT_CHARS = 600;
+
+/**
+ * When old_string is missing only because of spacing or line breaks (a small
+ * model writes a function on one line that the file has on three), returns
+ * the text the file really has. Only a single match counts: with two, the
+ * hint would be a guess.
+ */
+export function findWithDifferentWhitespace(content: string, oldString: string): string | null {
+  const words = oldString.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return null;
+  const pattern = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g");
+  const matches = [...content.matchAll(pattern)];
+  if (matches.length !== 1) return null;
+  const found = matches[0]?.[0] ?? "";
+  if (!found) return null;
+  return found.length > MAX_HINT_CHARS ? null : found;
+}
+
 export function applyOldStringReplace(
   content: string,
   oldString: string,
@@ -26,6 +45,13 @@ export function applyOldStringReplace(
 
   const occurrences = countOccurrences(content, oldString);
   if (occurrences === 0) {
+    const actual = findWithDifferentWhitespace(content, oldString);
+    if (actual !== null) {
+      return {
+        ok: false,
+        error: `old_string was not found in the file exactly as written: the file has the same text with different spacing or line breaks. Use this exact text as old_string:\n${actual}`,
+      };
+    }
     return { ok: false, error: "old_string was not found in the file." };
   }
   if (occurrences > 1 && !replaceAll) {

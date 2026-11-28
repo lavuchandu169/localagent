@@ -1,4 +1,4 @@
-import { applyOldStringReplace } from "../../editResolution.js";
+import { applyOldStringReplace, findWithDifferentWhitespace } from "../../editResolution.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -15,6 +15,20 @@ console.log("applyOldStringReplace: a unique match is replaced:");
   const result = applyOldStringReplace("line1\nline2\nline3\n", "line2", "replaced", false);
   check("reports success", result.ok === true);
   check("the match is replaced, everything else untouched", result.ok && result.newContent === "line1\nreplaced\nline3\n");
+}
+
+console.log("\nold_string that differs only in spacing or line breaks:");
+{
+  const file = "// math\nfunction sum(a, b) {\n  return a - b;\n}\n";
+  const result = applyOldStringReplace(file, "function sum(a, b) { return a - b; }", "x", false);
+  check("it still fails: the file is not changed by a guess", result.ok === false);
+  check("the error quotes the text the file really has", !result.ok && result.error.includes("function sum(a, b) {\n  return a - b;\n}"));
+  check("the quoted text works as old_string", applyOldStringReplace(file, "function sum(a, b) {\n  return a - b;\n}", "ok", false).ok === true);
+  check("a single word is not guessed at", findWithDifferentWhitespace(file, "sum") === null);
+  check("two possible places give no hint", findWithDifferentWhitespace("a  b\nc\na b\n", "a b") === null);
+  check("a different text gives no hint", !applyOldStringReplace(file, "function product(a, b) { return a * b; }", "x", false).ok && !(applyOldStringReplace(file, "function product(a, b) { return a * b; }", "x", false) as any).error.includes("Use this exact text"));
+  check("special characters in old_string are matched literally", findWithDifferentWhitespace("if (a.b) {\n  go();\n}", "if (a.b) { go(); }") === "if (a.b) {\n  go();\n}");
+  check("a very long match gives no hint", findWithDifferentWhitespace("a" + " b".repeat(400), "a" + "  b".repeat(400)) === null);
 }
 
 console.log("\napplyOldStringReplace: old_string not found in the file:");
