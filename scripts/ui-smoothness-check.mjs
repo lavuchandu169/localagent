@@ -58,14 +58,18 @@ const BUDGETS = {
   "long tasks (over 50 ms of script)": { value: (m) => m.longTasks, max: 2 },
   "layout shift": { value: (m) => m.layoutShift, max: 0.05 },
   "gap from the end after a reply (px)": { value: (m) => m.logScrollGap, max: 40 },
-  "view moved while the reader was scrolled up (px)": { value: (m) => m.reader.topAfterDone, max: 40 },
+  "view moved during a reply while the reader was scrolled up (px)": { value: (m) => m.reader.heldTop, max: 40 },
+  "view moved at the end of a reply while the reader was scrolled up (px)": { value: (m) => m.reader.topAfterDone, max: 40 },
   "gap from the end after sending a message (px)": { value: (m) => m.reader.gapAfterSend, max: 40 },
   "example chips shown for a new session (1 = yes)": { value: (m) => (m.chipsVisible ? 1 : 0), min: 1 },
   "greeting shown in a new empty chat (1 = yes)": { value: (m) => (m.welcomeShown ? 1 : 0), min: 1 },
   "greeting gone after the first message (1 = yes)": { value: (m) => (m.welcomeGoneAfterSend ? 1 : 0), min: 1 },
   "tool card reads in plain words (1 = yes)": { value: (m) => (/^Listed /.test(m.toolTitle ?? "") ? 1 : 0), min: 1 },
   "permission lines for allowed calls": { value: (m) => m.permissionLines, max: 0 },
+  "approval card shows the end of a long command (1 = yes)": { value: (m) => (m.approvalShowsTail ? 1 : 0), min: 1 },
+  "approval card shows hidden characters as codes and warns (1 = yes)": { value: (m) => (m.approvalShowsHiddenAsCodes ? 1 : 0), min: 1 },
 };
+const TAIL_MARKER = "THE_HIDDEN_TAIL_MARKER";
 
 const ANSWER = [
   "# Payment retry in shopkit\n\nThe retry policy lives in **src/payments/retry.js**. Here is how it works:\n\n",
@@ -92,7 +96,20 @@ function startFakeModel() {
         let i = 0;
         const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
         // The first request of the conversation asks to list the folder; every later one answers.
-        const hasToolResult = (JSON.parse(body || "{}").messages ?? []).some((m) => m.role === "tool");
+        const messages = JSON.parse(body || "{}").messages ?? [];
+        const hasToolResult = messages.some((m) => m.role === "tool");
+        const lastUser = messages.map((m) => m.role).lastIndexOf("user");
+        const askedForLongCommand = typeof messages[lastUser]?.content === "string" && messages[lastUser].content.includes("LONGCMD");
+        const toolResultAfterLastUser = messages.slice(lastUser + 1).some((m) => m.role === "tool");
+        if (askedForLongCommand && !toolResultAfterLastUser) {
+          // A command that needs approval, with its end far beyond a short title.
+          const command = "echo hello \u202Etxt.sh " + "a".repeat(200) + " ; echo THE_HIDDEN_TAIL_MARKER"; // with a right-to-left override inside
+          send({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call2", type: "function", function: { name: "run_command", arguments: JSON.stringify({ command }) } }] } }] });
+          send({ choices: [{ delta: {}, finish_reason: "tool_calls" }] });
+          res.write("data: [DONE]\n\n");
+          res.end();
+          return;
+        }
         if (!hasToolResult) {
           send({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call1", type: "function", function: { name: "list_directory", arguments: '{"path":"."}' } }] } }] });
           send({ choices: [{ delta: {}, finish_reason: "tool_calls" }] });
@@ -124,11 +141,15 @@ function startFakeModel() {
 const server = await startFakeModel();
 const port = server.address().port;
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), "la-ui-data-"));
+const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "la-ui-workspace-"));
+fs.writeFileSync(path.join(workspace, "package.json"), "{}\n");
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await playwright._electron.launch({ executablePath: path.join(repo, electronBinary), args: [mainFile, `--user-data-dir=${userData}`], cwd: repo, env });
 let exitCode = 1;
 try {
+  // The folder picker is a native dialog: answer it with the temporary workspace.
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, workspace);
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1280, height: 820 }).catch(() => {});
   await page.waitForLoadState("domcontentloaded");
@@ -137,6 +158,8 @@ try {
   await shot("01-first-launch");
   if (await page.locator("#onboarding-dismiss").isVisible().catch(() => false)) await page.click("#onboarding-dismiss");
   if (await page.locator("#whats-new-dismiss").isVisible().catch(() => false)) await page.click("#whats-new-dismiss");
+  await page.click("#choose-workspace");
+  await page.waitForTimeout(300);
   await page.selectOption("#model-select", "custom-server");
   await page.fill("#base-url", `http://127.0.0.1:${port}/v1`);
   await page.fill("#external-model", "fake-model");
@@ -180,6 +203,7 @@ try {
   await page.waitForTimeout(3000);
   await page.evaluate(() => { document.querySelector("#log-section").scrollTop = 0; });
   await page.waitForTimeout(1500);
+  const heldTop = await scrollTop();
   await finished();
   await page.waitForTimeout(500);
   const topAfterDone = await scrollTop();
@@ -191,7 +215,19 @@ try {
 
   const toolTitle = await page.locator(".tool-card-title").first().textContent().catch(() => null);
   const permissionLines = await page.evaluate(() => [...document.querySelectorAll(".log-status")].filter((e) => e.textContent?.includes("[permission]")).length);
-  const m = { ...metrics, logScrollGap, chipsVisible, welcomeShown, welcomeGoneAfterSend, toolTitle, permissionLines, reader: { topAfterDone, gapAfterSend } };
+  // A command that needs approval: the card must show all of it, not just a short title.
+  await page.fill("#task-input", "Run it please. LONGCMD");
+  await page.press("#task-input", "Enter");
+  await page.waitForSelector(".approve-btn:not([disabled])", { timeout: 20000 });
+  const approvalText = (await page.locator(".tool-card-full").last().textContent({ timeout: 2000 }).catch(() => "")) ?? "";
+  const approvalShowsTail = approvalText.includes(TAIL_MARKER);
+  const warned = (await page.locator(".tool-card-warning").count()) > 0;
+  const approvalShowsHiddenAsCodes = approvalText.includes("\\u202E") && !approvalText.includes("\u202E") && warned;
+  await shot("05-approval");
+  await page.click(".deny-btn:not([disabled])");
+  await finished();
+
+  const m = { ...metrics, logScrollGap, approvalShowsTail, approvalShowsHiddenAsCodes, chipsVisible, welcomeShown, welcomeGoneAfterSend, toolTitle, permissionLines, reader: { heldTop, topAfterDone, gapAfterSend } };
   let failed = 0;
   for (const [name, b] of Object.entries(BUDGETS)) {
     const v = b.value(m);
@@ -208,5 +244,6 @@ try {
   await app.close().catch(() => {});
   server.close();
   fs.rmSync(userData, { recursive: true, force: true });
+  fs.rmSync(workspace, { recursive: true, force: true });
 }
 process.exit(exitCode);

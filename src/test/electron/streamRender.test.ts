@@ -1,5 +1,5 @@
 import { createStreamRenderer } from "../../electron/renderer/streamRender.js";
-import { isNearBottom, NEAR_BOTTOM_PX } from "../../electron/renderer/streamScroll.js";
+import { isNearBottom, nextPinned, NEAR_BOTTOM_PX } from "../../electron/renderer/streamScroll.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -86,6 +86,18 @@ console.log("\nisNearBottom:");
   check("just past the threshold", !isNearBottom(1000, 600 - NEAR_BOTTOM_PX - 1, 400));
   check("scrolled to the top of a long log", !isNearBottom(5000, 0, 400));
   check("a log shorter than the view counts as at the bottom", isNearBottom(200, 0, 400));
+}
+
+console.log("\nnextPinned:");
+{
+  const base = { pinned: true, scrollTop: 600, lastAutoTop: 600, scrollHeight: 1000, clientHeight: 400 };
+  check("a scroll the app caused stays pinned even after the page grew a lot", nextPinned({ ...base, scrollHeight: 1800 }) === true);
+  check("the reader scrolling up unpins", nextPinned({ ...base, scrollTop: 100 }) === false);
+  check("the reader scrolling up only a little stays pinned (still near the end)", nextPinned({ ...base, scrollTop: 560 }) === true);
+  check("the reader returning to the end pins again", nextPinned({ pinned: false, scrollTop: 590, lastAutoTop: 100, scrollHeight: 1000, clientHeight: 400 }) === true);
+  check("an unpinned reader below the app's last position but far from the end stays unpinned", nextPinned({ pinned: false, scrollTop: 300, lastAutoTop: 100, scrollHeight: 3000, clientHeight: 400 }) === false);
+  check("the view clamped by a shorter page, at the new end, stays pinned", nextPinned({ pinned: true, scrollTop: 450, lastAutoTop: 600, scrollHeight: 850, clientHeight: 400 }) === true);
+  check("an unpinned reader stays unpinned when the page grows", nextPinned({ pinned: false, scrollTop: 100, lastAutoTop: 100, scrollHeight: 2000, clientHeight: 400 }) === false);
 }
 
 if (failures > 0) {
