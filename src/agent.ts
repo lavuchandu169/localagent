@@ -53,6 +53,7 @@ import { detectVerifyCommand, KNOWN_VERIFY_COMMANDS } from "./verifyCommand.js";
 import { isProtectedPath } from "./protected.js";
 import { resolveWithinWorkspace } from "./workspacePath.js";
 import { applyOldStringReplace } from "./editResolution.js";
+import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge } from "./ungroundedPaths.js";
 
 export interface AgentSessionOptions {
   workspaceRoot: string;
@@ -208,6 +209,12 @@ export function endsWithUnrunToolCall(content: string, toolNames: string[]): boo
   if (!/[}\]]\s*(```)?\s*$/.test(tail)) return false;
   return toolNames.some((name) => new RegExp(`"name"\\s*:\\s*"${name.replace(/[^\w]/g, "")}"`).test(tail));
 }
+
+/** Stands in for an answer that was sent back, so the model does not copy it. */
+const UNGROUNDED_ANSWER_PLACEHOLDER = "(I answered from memory, without reading the project files.)";
+
+/** How often one task may send an answer back for naming files that do not exist. */
+const MAX_UNGROUNDED_NUDGES = 2;
 
 /** How many helpers one task may start. Each helper makes its own model calls, so this bounds the cost. */
 export const MAX_DELEGATIONS_PER_TASK = 3;
@@ -461,6 +468,13 @@ export class AgentSession {
   private emptyReplyRetriedThisTask = false;
   /** Tool calls that the model itself made in this task and that ran. */
   private modelToolCallsThisTask = 0;
+  /** How many times this task the model was told its answer names files that do not exist. */
+  private ungroundedNudgesThisTask = 0;
+  /** The arguments of every tool call run this task: a file path the model passed to a tool is not an invented one. */
+  private toolArgsTextThisTask = "";
+  /** What the model has really seen of the project this task besides whole-file reads: the files it edited and the lines grep returned. */
+  private groundedTextThisTask = "";
+  private unreadFileNudgesThisTask = 0;
   private smallModelWarningShown = false;
   /** Pushes in this task after the model announced a step and stopped. */
   private announcedActionNudgesThisTask = 0;
@@ -1246,6 +1260,10 @@ export class AgentSession {
     this.correctiveNudgeAttemptsThisTask = 0;
     this.emptyReplyRetriedThisTask = false;
     this.modelToolCallsThisTask = 0;
+    this.ungroundedNudgesThisTask = 0;
+    this.toolArgsTextThisTask = "";
+    this.groundedTextThisTask = "";
+    this.unreadFileNudgesThisTask = 0;
     this.lastCommandFailedThisTask = false;
     this.announcedActionNudgesThisTask = 0;
     this.planProposedThisTask = false;
@@ -1482,6 +1500,38 @@ export class AgentSession {
           this.turn++;
           this.state = "THINKING";
           continue;
+        }
+
+        // An answer that names files which do not exist: the model made the names up
+        // (small models do this even after listing the folder). A path the user or the
+        // model's own tool calls named is not counted. It is sent back, a few times at most.
+        if (this.ungroundedNudgesThisTask < MAX_UNGROUNDED_NUDGES && this.opts.hasWorkspace !== false) {
+          const missing = await missingPathsNamedIn(response.turn.content, `${task}\n${this.toolArgsTextThisTask}`, this.opts.workspaceRoot);
+          if (missing.length > 0) {
+            this.ungroundedNudgesThisTask++;
+            // The invented answer is not kept: a small model copies its own earlier text instead of the files.
+            this.messages.push({ role: "assistant", content: UNGROUNDED_ANSWER_PLACEHOLDER });
+            this.messages.push({ role: "user", content: ungroundedPathsNudge(missing, await closestRealPaths(missing, this.opts.workspaceRoot)) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+            yield { type: "status", message: "The answer named files that do not exist, and the model has not looked at the project. Asking it to check." };
+            this.turn++;
+            this.state = "THINKING";
+            continue;
+          }
+        }
+
+        // An answer that shows code from a real project file the model never read is written
+        // from memory, so it is wrong in the details (seen with a 3B model). It is sent back once.
+        if (this.unreadFileNudgesThisTask < 1 && this.opts.hasWorkspace !== false && containsFencedCode(response.turn.content)) {
+          const unread = (await existingPathsNamedIn(response.turn.content, this.opts.workspaceRoot)).filter((p) => !this.readPaths.has(p) && !this.groundedTextThisTask.includes(p));
+          if (unread.length > 0) {
+            this.unreadFileNudgesThisTask++;
+            this.messages.push({ role: "assistant", content: UNGROUNDED_ANSWER_PLACEHOLDER });
+            this.messages.push({ role: "user", content: unreadFileNudge(unread) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+            yield { type: "status", message: "The answer shows code from a file the model has not read. Asking it to read the file first." };
+            this.turn++;
+            this.state = "THINKING";
+            continue;
+          }
         }
 
         if (
@@ -1806,6 +1856,7 @@ export class AgentSession {
         this.state = "EXECUTING_TOOL";
         if (call.name === "delegate_task") yield { type: "status", message: "Starting a helper with a fresh context. It can only read and search files." };
         this.modelToolCallsThisTask++;
+        this.toolArgsTextThisTask += `${JSON.stringify(effectiveCall.arguments)}\n`;
         yield { type: "tool.start", call };
         const result = await tool.execute(effectiveCall.arguments, {
           workspaceRoot: this.opts.workspaceRoot,
@@ -1821,6 +1872,8 @@ export class AgentSession {
         yield* this.pendingSubagentEvents.splice(0);
         yield { type: "tool.result", call, result };
         if (call.name === "run_command") this.lastCommandFailedThisTask = !result.ok;
+        if (result.ok && call.name === "grep") this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
+        if (result.ok && (call.name === "edit_file" || call.name === "delete_file")) this.groundedTextThisTask += `${JSON.stringify(effectiveCall.arguments.path ?? "")}\n`;
         if (call.name === "delegate_task" && result.ok) {
           const steps = (result.output as { toolCalls?: number } | null)?.toolCalls ?? 0;
           yield { type: "status", message: `The helper finished after ${steps} file ${steps === 1 ? "lookup" : "lookups"}.` };

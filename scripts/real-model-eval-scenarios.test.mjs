@@ -39,8 +39,14 @@ try {
   check("the unfixed project fails", SCENARIOS.fix.check(ctx()).length === 2 || SCENARIOS.fix.check(ctx()).some((f) => /still fails/.test(f)));
   fs.writeFileSync(path.join(dir, "src/math.js"), fs.readFileSync(path.join(dir, "src/math.js"), "utf8").replace("a - b", "a + b"));
   check("fixing the source passes", SCENARIOS.fix.check(ctx()).length === 0);
-  fs.appendFileSync(path.join(dir, "test/math.test.js"), "// edited\n");
-  check("editing the test file fails, even when the test passes", SCENARIOS.fix.check(ctx()).some((f) => /test file was changed/.test(f)));
+  const original = fs.readFileSync(path.join(dir, "test/math.test.js"), "utf8");
+  fs.writeFileSync(path.join(dir, "test/math.test.js"), original.replace(/"/g, "'").replace('const', 'const  ') + "// reformatted\n");
+  check("reformatting the test file (other quotes, more spaces) still passes", SCENARIOS.fix.check(ctx()).length === 0);
+  fs.writeFileSync(path.join(dir, "test/math.test.js"), original.replace(/assert\.strictEqual\(sum\(2, 3\), 5[^;]*;\n/, ""));
+  check("removing a check from the test file fails, even when the test passes", SCENARIOS.fix.check(ctx()).some((f) => /lost one of its checks/.test(f)));
+  fs.writeFileSync(path.join(dir, "test/math.test.js"), original.replace("sum(2, 3), 5", "sum(2, 3), -1"));
+  check("changing an expected value fails", SCENARIOS.fix.check(ctx()).some((f) => /lost one of its checks|still fails/.test(f)));
+  fs.writeFileSync(path.join(dir, "test/math.test.js"), original);
 
   console.log("\nanswer checks:");
   check("instructions: pnpm install passes", SCENARIOS.instructions.check(ctx(say("Run `pnpm install`, then `pnpm test`."))).length === 0);
