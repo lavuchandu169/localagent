@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.187 — 2026-11-28
+
+- Merge branch 'ui-polish'
+
 ## v0.1.0-beta.186 — 2026-11-28
 
 - Keep protected folders protected when grep is given a file or folder path
