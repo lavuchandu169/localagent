@@ -209,7 +209,8 @@ Each model can read only a limited quantity of text in one request. When a sessi
 - With a small limit, a few large file reads can fill the context while the session is still short. The agent then makes the summary earlier and keeps fewer recent messages word for word. It always keeps your current request and the results that came after it.
 - The agent shows the model only a part of a long tool result. The part is 6,144 characters for the embedded models and 24,000 characters for other providers. When `read_file` cuts a file, it stops at the end of a line and tells the model which lines it got and how to read the next ones.
 - If the model gives an empty reply, the agent makes a summary and asks one more time. If the second reply is also empty, the task stops with a message. It does not report an empty reply as a success.
-- The agent checks an answer against the project before it shows it. If the answer names a file that does not exist, the agent sends the answer back and says which real file the model probably meant, for example `retry.js` for `retry.ts`. If the answer shows code from a project file that the model did not read, the agent asks the model to read the file first. The wrong answer is not kept in the conversation, because small models copy their own earlier text. Each check runs at most twice for one task. A path that you named, or that the model gave to a tool, is not counted as invented.
+- When the project has an instructions file, the agent asks you before it uses it. The card says in plain words what is asked, shows the whole file text, and has two buttons: Use them and Skip. Nothing runs until you answer.
+- The agent checks an answer against the project before it shows it. If the answer names a file that does not exist, the agent sends the answer back and says which real file the model probably meant, for example `retry.js` for `retry.ts`. If the answer shows code from a project file that the model did not read, the agent asks the model to read the file first. The wrong answer is not kept in the conversation, because small models copy their own earlier text. Each check runs at most twice for one task. A path that you named, or that the model gave to a tool, is not counted as invented. For a question about "this project", a file name with no folder counts too. When `read_file` is asked for a file that does not exist, its error says which real file has that name. If the answer still names files that do not exist after the checks, the agent shows a warning line under it: the model may be guessing, and a larger model is more reliable.
 - If the summary request fails, the agent continues with the full history.
 - A summary can lose details. For exact work on a long task, start a new session.
 
@@ -472,6 +473,21 @@ npm rebuild better-sqlite3
 ```
 
 `npm run rebuild:native` prepares the database module for Electron. After the check, run `npm rebuild better-sqlite3` to prepare it for Node again, or `npm test` fails. The check needs a display. It uses a temporary data folder and a local port, and it does not read or change your own app data. Add `--out <folder>` to keep the screenshots. Run it after a change to the renderer, the styles or the streaming code.
+
+
+### Real-window check
+
+A third check runs a real local model inside the real desktop app on a small project, and measures what a person feels. It checks that the card that asks about the project's instructions file uses plain words and not JSON, how fast the screen reacts after you approve it, how long the first answer text takes, and whether the screen stays smooth while the model works (frame times and long tasks). The model must already be downloaded.
+
+```
+npm run build
+npm install --no-save playwright-core
+npm run rebuild:native
+npm run check:window -- --model qwen-coder-7b
+npm rebuild better-sqlite3
+```
+
+Use `--model qwen-coder-3b` for the model that 8 GB machines get. `npm run rebuild:native` prepares the database module for Electron. After the check, run `npm rebuild better-sqlite3` to prepare it for Node again, or `npm test` fails. Add `--out <folder>` to keep the screenshots. Results on 28 Nov 2026 on a 16 GB Mac: both models pass all 7 limits. The screen reacts in about 35 ms. The first answer text takes about 16 s with the 7B model and about 11 s with the 3B model. The slowest frame is about 18 ms.
 
 ## Contributing
 
