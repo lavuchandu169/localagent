@@ -216,7 +216,7 @@ try {
   await page.fill("#task-input", "Run it please. LONGCMD");
   await page.press("#task-input", "Enter");
   await page.waitForSelector(".approve-btn:not([disabled])", { timeout: 20000 });
-  const approvalShowsTail = ((await page.locator(".tool-card-full").last().textContent()) ?? "").includes(TAIL_MARKER);
+  const approvalShowsTail = ((await page.locator(".tool-card-full").last().textContent({ timeout: 2000 }).catch(() => "")) ?? "").includes(TAIL_MARKER);
   await shot("05-approval");
   await page.click(".deny-btn:not([disabled])");
   await finished();
