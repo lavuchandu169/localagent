@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Tool, ToolContext } from "../types.js";
 import { isProtectedPath, redactSecrets } from "../protected.js";
 import { resolveWithinWorkspace } from "../workspacePath.js";
+import { closestRealPaths } from "../ungroundedPaths.js";
 
 interface Input {
   path: string;
@@ -228,6 +229,12 @@ export const readFileTool: Tool<Input, Output> = {
         truncated,
       };
     } catch (err: any) {
+      // A small model often guesses a file name ("src/payment/retry.ts"). Say which real file it most likely meant.
+      if (err?.code === "ENOENT" && typeof input.path === "string") {
+        const closest = (await closestRealPaths([input.path], ctx.workspaceRoot).catch(() => ({}) as Record<string, string>))[input.path];
+        if (closest) return { ok: false, output: null, error: `There is no file ${input.path} in this project. The file with that name is ${closest}. Read ${closest} instead.` };
+        return { ok: false, output: null, error: `There is no file ${input.path} in this project. Use list_directory or find_files to see the real file names.` };
+      }
       return { ok: false, output: null, error: `Could not read file: ${err.message}` };
     }
   },

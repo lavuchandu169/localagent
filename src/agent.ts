@@ -53,7 +53,7 @@ import { detectVerifyCommand, KNOWN_VERIFY_COMMANDS } from "./verifyCommand.js";
 import { isProtectedPath } from "./protected.js";
 import { resolveWithinWorkspace } from "./workspacePath.js";
 import { applyOldStringReplace } from "./editResolution.js";
-import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge } from "./ungroundedPaths.js";
+import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, ungroundedWarning } from "./ungroundedPaths.js";
 
 export interface AgentSessionOptions {
   workspaceRoot: string;
@@ -1506,7 +1506,7 @@ export class AgentSession {
         // (small models do this even after listing the folder). A path the user or the
         // model's own tool calls named is not counted. It is sent back, a few times at most.
         if (this.ungroundedNudgesThisTask < MAX_UNGROUNDED_NUDGES && this.opts.hasWorkspace !== false) {
-          const missing = await missingPathsNamedIn(response.turn.content, `${task}\n${this.toolArgsTextThisTask}`, this.opts.workspaceRoot);
+          const missing = await missingPathsNamedIn(response.turn.content, `${task}\n${this.toolArgsTextThisTask}`, this.opts.workspaceRoot, { bareNames: asksAboutThisProject(task) });
           if (missing.length > 0) {
             this.ungroundedNudgesThisTask++;
             // The invented answer is not kept: a small model copies its own earlier text instead of the files.
@@ -1554,6 +1554,15 @@ export class AgentSession {
 
         this.messages.push({ role: "assistant", content: response.turn.content });
         yield { type: "text", text: response.turn.content };
+
+        // The checks above ran out and the answer still names files that do not exist: show the
+        // answer, but say plainly that it may be guessing, so nobody builds on invented file names.
+        if (this.ungroundedNudgesThisTask >= MAX_UNGROUNDED_NUDGES && this.opts.hasWorkspace !== false) {
+          const stillMissing = await missingPathsNamedIn(response.turn.content, `${task}\n${this.toolArgsTextThisTask}`, this.opts.workspaceRoot, { bareNames: asksAboutThisProject(task) });
+          if (stillMissing.length > 0) {
+            yield { type: "status", message: ungroundedWarning(stillMissing) };
+          }
+        }
 
         if (this.writeSucceededSinceLastVerify) {
           this.writeSucceededSinceLastVerify = false;

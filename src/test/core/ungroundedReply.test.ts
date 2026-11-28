@@ -78,6 +78,14 @@ try {
     check("is sent back only once", r4.events.filter((e) => e.type === "status" && e.message.includes("has not read")).length === 1);
   }
 
+  console.log("\nan invented bare file name in an answer about this project:");
+  {
+    const r = await run(root, [final("The delays are in payment.config.ts."), toolCall("read_file", { path: "src/payments/retry.js" }), final("The delay is in retry.js.")], "How does payment retry work in this project?");
+    check("is sent back", nudged(r.events));
+    const r2 = await run(root, [final("You could put it in payment.config.ts.")], "How do I organise settings in a Node app?");
+    check("a general question is not checked for bare names", !nudged(r2.events));
+  }
+
   console.log("\na path the user asked to create:");
   {
     const r = await run(root, [final("I will create src/new/file.ts for you.")], "Please create src/new/file.ts");
@@ -87,6 +95,8 @@ try {
   console.log("\na model that keeps inventing:");
   {
     const r = await run(root, [final("See src/a/b.ts."), final("Still src/a/b.ts."), final("Again src/a/b.ts.")], "q");
+    const warned = r.events.filter((e) => e.type === "status" && e.message.startsWith("Warning:") && e.message.includes("src/a/b.ts"));
+    check("the answer that stands carries a warning that it names missing files", warned.length === 1);
     check("is sent back at most twice, then its answer stands", r.events.filter((e) => e.type === "status" && e.message.includes("named files that do not exist")).length === 2 && r.done !== undefined);
   }
 } finally {

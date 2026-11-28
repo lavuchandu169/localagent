@@ -8,13 +8,22 @@ const MAX_REPORTED = 5;
 // tail of a web address (example.com/a/b.js) is not read as a project path.
 const PATH_RE = /(?:^|[\s`'"(\[])((?:\.{1,2}\/)?(?:[\w@.-]+\/)+[\w@.-]+\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,6})(?=[\s`'")\],.:;!?]|$)/g;
 
-/** The file paths a reply names (a folder, a file name and an extension), each once, in order. */
-export function pathsNamedIn(text: string): string[] {
+// A file name with no folder, such as payment.config.ts. Only code, data and doc extensions count.
+const BARE_RE = /(?:^|[\s`'"(\[])([\w@-][\w@.-]*\.(?:tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|rb|php|cc?|cpp|h|cs|swift|json|ya?ml|toml|md|s?css|html|sh|sql))(?=[\s`'")\],.:;!?]|$)/g;
+
+/** True for a question about the open project ("in this project", "this codebase"), where a named file is a claim about real files. */
+export function asksAboutThisProject(task: string): boolean {
+  return /\b(this|the|my|our)\s+(project|repo|repository|codebase|code\s?base|workspace|app|folder)\b/i.test(task);
+}
+
+/** The file paths a reply names (a folder, a file name and an extension), each once, in order. With `bareNames`, file names with no folder are included too. */
+export function pathsNamedIn(text: string, options: { bareNames?: boolean } = {}): string[] {
   const found: string[] = [];
-  for (const match of text.matchAll(PATH_RE)) {
-    const candidate = match[1]!;
+  const add = (candidate: string) => {
     if (!found.includes(candidate)) found.push(candidate);
-  }
+  };
+  for (const match of text.matchAll(PATH_RE)) add(match[1]!);
+  if (options.bareNames) for (const match of text.matchAll(BARE_RE)) add(match[1]!);
   return found;
 }
 
@@ -25,11 +34,21 @@ export function pathsNamedIn(text: string): string[] {
  * a file the user wants made) and the model's own tool calls (it may have just
  * deleted the file or looked for it).
  */
-export async function missingPathsNamedIn(reply: string, knownText: string, workspaceRoot: string): Promise<string[]> {
+export async function missingPathsNamedIn(reply: string, knownText: string, workspaceRoot: string, options: { bareNames?: boolean } = {}): Promise<string[]> {
   const root = path.resolve(workspaceRoot);
   const missing: string[] = [];
-  for (const rel of pathsNamedIn(reply)) {
+  let basenames: Set<string> | null = null;
+  for (const rel of pathsNamedIn(reply, options)) {
     if (knownText.includes(rel)) continue;
+    if (!rel.includes("/")) {
+      // A name with no folder is real if any file in the project has it.
+      basenames ??= new Set((await listFiles(root)).map((f) => path.posix.basename(f)));
+      if (!basenames.has(rel)) {
+        missing.push(rel);
+        if (missing.length >= MAX_REPORTED) break;
+      }
+      continue;
+    }
     const abs = path.resolve(root, rel);
     if (abs !== root && !abs.startsWith(root + path.sep)) continue; // outside the workspace: not ours to judge
     try {
@@ -125,4 +144,9 @@ export function ungroundedPathsNudge(missing: string[], closest: Record<string, 
     `Your answer names files that do not exist in this project: ${listed}. Do not guess file names. ` +
     "Use list_directory or find_files to find the real files, read them with read_file, then answer from what they contain."
   );
+}
+
+/** The line shown under an answer that still names files that do not exist after the checks ran out. It starts with "Warning:" so the interface can draw it as a warning. */
+export function ungroundedWarning(missing: string[]): string {
+  return `Warning: this answer names ${missing.length === 1 ? "a file" : "files"} that ${missing.length === 1 ? "does" : "do"} not exist in this project (${missing.join(", ")}). The model may be guessing. A larger model is more reliable for questions about a project.`;
 }

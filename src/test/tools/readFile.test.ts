@@ -172,6 +172,20 @@ async function main() {
     await fs.rm(bigPath, { force: true });
   }
 
+  console.log("\nreadFileTool: a file that does not exist says which real file was meant (seen with a small model that guessed names):");
+  {
+    await fs.mkdir(path.join(root, "src/payments"), { recursive: true });
+    await fs.writeFile(path.join(root, "src/payments/retry.js"), "const MAX_ATTEMPTS = 4;\n", "utf-8");
+    const guess = await readFileTool.execute({ path: "src/payment/retry.ts" }, ctx);
+    check("it still fails", guess.ok === false);
+    check("the error names the real file", !guess.ok && (guess.error ?? "").includes("src/payments/retry.js"));
+    check("the error tells the model what to do", !guess.ok && /Read src\/payments\/retry\.js instead/.test(guess.error ?? ""));
+    const nothing = await readFileTool.execute({ path: "src/zzz/nothing.ts" }, ctx);
+    check("a name that matches nothing points to the listing tools", !nothing.ok && /list_directory or find_files/.test(nothing.error ?? ""));
+    const real = await readFileTool.execute({ path: "src/payments/retry.js" }, ctx);
+    check("a real file still reads normally", real.ok && real.output?.content === "const MAX_ATTEMPTS = 4;\n");
+  }
+
   await fs.rm(root, { recursive: true, force: true });
 
   console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
