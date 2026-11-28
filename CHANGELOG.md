@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.190 — 2026-11-28
+
+- Merge branch 'approval-full'
+
 ## v0.1.0-beta.189 — 2026-11-28
 
 - chore: bump version to 0.1.0-beta.188 for release
