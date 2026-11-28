@@ -43,6 +43,8 @@ import { openOverlayPanel, closeOverlayPanel } from "./overlayPanel.js";
 import { initFreellmapiFallbackPanel, openFreellmapiFallbackPanel, closeFreellmapiFallbackPanel } from "./freellmapiFallbackPanel.js";
 import { byId, errorMessage, withBusyLabel } from "./domHelpers.js";
 import { createFrameCoalescer } from "./rafCoalesce.js";
+import { createStreamRenderer } from "./streamRender.js";
+import { isNearBottom } from "./streamScroll.js";
 import { createDebouncer } from "./debounce.js";
 import { formatDoneLine } from "./doneLine.js";
 import { formatPerfBadge } from "./perfBadge.js";
@@ -332,6 +334,8 @@ const preSendCostEstimate = byId<HTMLDivElement>("pre-send-cost-estimate");
 const attachFileBtn = byId<HTMLButtonElement>("attach-file");
 const attachmentChipsRow = byId<HTMLDivElement>("attachment-chips");
 const eventLog = byId<HTMLDivElement>("event-log");
+/** The element that actually scrolls the conversation: #event-log only holds the content, #log-section around it has the scrollbar. */
+const logScroller = byId<HTMLElement>("log-section");
 const emptyState = byId<HTMLDivElement>("empty-state");
 const freellmapiPanelEl = byId<HTMLDivElement>("freellmapi-panel");
 const freellmapiFallbackPanelEl = byId<HTMLDivElement>("freellmapi-fallback-panel");
@@ -475,6 +479,12 @@ const DOT_LABEL: Record<ReturnType<typeof tabDotState>, string> = {
 let hardwareInfo: HardwareInfo | null = null;
 const toolCards = new Map<string, HTMLElement>();
 let streamingTextEl: HTMLElement | null = null;
+/** The full text of the reply that is streaming in now: the element shows it as drawn markdown, so the raw text is kept here. */
+let streamingRaw = "";
+/** The "Thinking…" line shown while the model has not answered yet. */
+let thinkingLineEl: HTMLElement | null = null;
+/** False once the reader scrolls up during a reply: the log then stops following the end. */
+let pinnedToBottom = true;
 const streamingToolCards: HTMLElement[] = [];
 let toolCallsSeenThisTurn = 0;
 const tabRegistry: TabRegistry = createTabRegistry();
@@ -1324,16 +1334,31 @@ chooseWorkspaceBtn.addEventListener("click", async () => {
 // thrashes layout once per token. Coalesced via createFrameCoalescer so
 // any number of calls within one animation frame produce a single reflow.
 const scrollEventLogToBottom = createFrameCoalescer(() => {
-  eventLog.scrollTop = eventLog.scrollHeight;
+  // "instant", not the log's own smooth scrolling: a smooth scroll restarts on every
+  // streamed frame and never reaches the end while text is still arriving.
+  if (pinnedToBottom) logScroller.scrollTo({ top: logScroller.scrollHeight, behavior: "instant" as ScrollBehavior });
 });
+logScroller.addEventListener(
+  "scroll",
+  () => {
+    pinnedToBottom = isNearBottom(logScroller.scrollHeight, logScroller.scrollTop, logScroller.clientHeight);
+  },
+  { passive: true }
+);
 
-function logLine(text: string, className: string): void {
+function clearThinkingLine(): void {
+  thinkingLineEl?.remove();
+  thinkingLineEl = null;
+}
+
+function logLine(text: string, className: string): HTMLElement {
   emptyState.hidden = true;
   const line = document.createElement("div");
   line.className = className;
   line.textContent = text;
   eventLog.appendChild(line);
   scrollEventLogToBottom();
+  return line;
 }
 
 /** Renders an assistant message's complete text as real markdown
@@ -1351,6 +1376,15 @@ function renderAssistantMarkdown(container: HTMLElement, text: string): void {
     })
   );
 }
+
+/** Draws the streaming reply as markdown while it arrives (at most about 20 times a second), so headings, lists, tables and code blocks appear formatted at once instead of as raw text that changes shape at the end. */
+const streamRenderer = createStreamRenderer({
+  draw: (text) => {
+    if (!streamingTextEl) return;
+    renderAssistantMarkdown(streamingTextEl, text);
+    scrollEventLogToBottom();
+  },
+});
 
 function toolCard(call: ToolCall): HTMLElement {
   emptyState.hidden = true;
@@ -1414,9 +1448,13 @@ function renderPlanProposal(plan: ProposedPlan): HTMLElement {
 }
 
 function renderEvent(event: AgentEvent): void {
+  // Anything but a status line, a speed reading or a usage count means the model has answered.
+  if (event.type !== "status" && event.type !== "perf" && event.type !== "usage") clearThinkingLine();
   switch (event.type) {
     case "status":
       if (/^Turn \d+: thinking\.\.\.$/.test(event.message)) {
+        streamRenderer.cancel();
+        streamingRaw = "";
         streamingTextEl = null;
         streamingToolCards.length = 0;
         toolCallsSeenThisTurn = 0;
@@ -1424,6 +1462,9 @@ function renderEvent(event: AgentEvent): void {
         // yet — showing the PREVIOUS turn's stale numbers here would
         // misrepresent what's actually happening right now.
         perfBadge.hidden = true;
+        clearThinkingLine();
+        thinkingLineEl = logLine("Thinking…", "log-status log-thinking");
+        break;
       }
       logLine(event.message, "log-status");
       break;
@@ -1437,9 +1478,10 @@ function renderEvent(event: AgentEvent): void {
         streamingTextEl = document.createElement("div");
         streamingTextEl.className = "log-text";
         eventLog.appendChild(streamingTextEl);
+        streamingRaw = "";
       }
-      streamingTextEl.textContent += event.text;
-      scrollEventLogToBottom();
+      streamingRaw += event.text;
+      streamRenderer.update(streamingRaw);
       break;
     }
     case "tool_call.start": {
@@ -1469,6 +1511,8 @@ function renderEvent(event: AgentEvent): void {
       break;
     }
     case "stream.reset": {
+      streamRenderer.cancel();
+      streamingRaw = "";
       if (streamingTextEl) {
         streamingTextEl.remove();
         streamingTextEl = null;
@@ -1642,8 +1686,11 @@ function renderEvent(event: AgentEvent): void {
       // into a fresh line instead of calling logLine, which would have
       // set plain .textContent.
       if (streamingTextEl) {
-        renderAssistantMarkdown(streamingTextEl, streamingTextEl.textContent ?? "");
+        streamRenderer.cancel();
+        renderAssistantMarkdown(streamingTextEl, streamingRaw || event.text);
         streamingTextEl = null;
+        streamingRaw = "";
+        scrollEventLogToBottom();
       } else {
         emptyState.hidden = true;
         const line = document.createElement("div");
@@ -1942,6 +1989,10 @@ async function beginSession(tab: TabState, resume?: ResumePayload): Promise<void
         resume ? `Resumed session (${provider.kind}, mode=${config.mode})` : `Session started (${provider.kind}, mode=${config.mode})`,
         "log-status"
       );
+      // The example-task chips were only ever refreshed when switching tabs, so a
+      // brand-new session never showed them. They show for a new session of a
+      // machine that has not sent a task yet, and hide for good after the first.
+      updateExamplePromptsVisibility(true);
       // All setup controls lock here, not just Start — see setSetupControlsDisabled.
       setSetupControlsDisabled(true);
       editSettingsBtn.textContent = "Edit settings…";
@@ -2175,6 +2226,11 @@ editSettingsBtn.addEventListener("click", () => {
 
 function clearEventLog(): void {
   toolCards.clear();
+  streamRenderer.cancel();
+  streamingRaw = "";
+  streamingTextEl = null;
+  thinkingLineEl = null;
+  pinnedToBottom = true;
   eventLog.innerHTML = "";
   emptyState.hidden = false;
   eventLog.appendChild(emptyState);
@@ -2238,6 +2294,8 @@ function clearAndReplayEventLog(tab: TabState): void {
   revertCheckpointBtn.hidden = true;
   resetChangesPanel();
   for (const event of tab.events) renderEvent(event);
+  pinnedToBottom = true;
+  scrollEventLogToBottom();
 
   const hasSession = tab.sessionId !== null;
   updateExamplePromptsVisibility(hasSession);
@@ -2652,12 +2710,14 @@ runTaskBtn.addEventListener("click", async () => {
   }
   if (!taskInput.value.trim() && tab.pendingAttachments.length === 0) return;
   markFirstTaskSent();
+  updateExamplePromptsVisibility(true); // hides the chips: the first task is on its way
   toolCards.clear();
   runTaskBtn.disabled = true;
   tab.running = true;
   setRunningComposerState(true);
   const task = taskInput.value;
   const sentAttachments = tab.pendingAttachments;
+  pinnedToBottom = true; // sending a message always brings the reader to the end
 
   if (task.trim()) {
     logLine(task, "log-task");

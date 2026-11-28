@@ -24,6 +24,23 @@ function render(text: string, opts?: { onLinkClick?: (url: string) => void; writ
   return container;
 }
 
+console.log("renderMarkdown — block quotes and rules:");
+{
+  const c = render("> Tip: raise `MAX` with care\n> and check the timeout\n\nAfter the quote.");
+  const q = c.querySelector("blockquote");
+  check("a quote becomes a blockquote", q !== null);
+  check("consecutive quote lines join into one block", c.querySelectorAll("blockquote").length === 1 && (q?.textContent ?? "").includes("and check the timeout"));
+  check("inline code inside a quote still renders", q?.querySelector("code")?.textContent === "MAX");
+  check("the marker is not left in the text", !(q?.textContent ?? "").includes(">"));
+  check("the paragraph after the quote is separate", c.querySelector("p")?.textContent === "After the quote.");
+  const hr = render("Above\n\n---\n\nBelow");
+  check("--- becomes a rule", hr.querySelectorAll("hr").length === 1 && hr.querySelectorAll("p").length === 2);
+  check("a rule right under a paragraph line still splits it", render("text\n---\nmore").querySelectorAll("hr").length === 1);
+  check("a table delimiter row is not read as a rule", render("| a | b |\n|---|---|\n| 1 | 2 |").querySelectorAll("hr").length === 0);
+  check("a dash list is not read as a rule", render("- one\n- two").querySelectorAll("hr").length === 0);
+  check("an unfinished quote line (streaming) renders without error", render(">").querySelector("blockquote") !== null);
+}
+
 console.log("renderMarkdown — headings:");
 for (let level = 1; level <= 6; level++) {
   const hashes = "#".repeat(level);

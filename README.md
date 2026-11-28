@@ -457,6 +457,21 @@ npm run eval:real -- "server:http://localhost:8089/v1|qwen7b" fix,count --verbos
 The first argument is `embedded:<model id>` or `server:<base url>|<model name>`. The second argument, optional, is a comma-separated list of tasks. `--verbose` shows each tool call and its result. `--out report.json` saves the results. The command exits with code 1 if one task fails. The agent works in a temporary copy and every approval is granted automatically, so use only a local model you trust. Run it before a release and after a change to the agent loop, the prompts or the default model. Results on 28 Nov 2026: `qwen-coder-7b` passes 6 of 6 tasks. `qwen-coder-3b` passes 4 of 6: it also rewrites the test file when it fixes the bug, and it answers the payment question without reading a file.
 
 
+
+### Interface smoothness check
+
+A second check opens the real desktop app and measures how a streamed answer feels. A fake model server sends one long answer with headings, a table, a code block and a quote. The check records the frame times, the long tasks and the layout shift. It also checks the scrolling: the view must follow the end of the answer, stay in place when the reader scrolls up, and return to the end when the reader sends a new message. It saves screenshots and exits with code 1 if a limit is missed.
+
+```
+npm run build
+npm install --no-save playwright-core
+npm run rebuild:native
+npm run check:ui
+npm rebuild better-sqlite3
+```
+
+`npm run rebuild:native` prepares the database module for Electron. After the check, run `npm rebuild better-sqlite3` to prepare it for Node again, or `npm test` fails. The check needs a display. It uses a temporary data folder and a local port, and it does not read or change your own app data. Add `--out <folder>` to keep the screenshots. Run it after a change to the renderer, the styles or the streaming code.
+
 ## Contributing
 
 Development happens directly on short-lived branches, merged into `main`. This branch is protected, and it is always releasable: every merge cuts a release automatically. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, and for how CI is set up. If you find a security issue, see [SECURITY.md](SECURITY.md) instead of opening a public issue.

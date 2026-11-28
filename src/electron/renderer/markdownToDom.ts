@@ -26,12 +26,16 @@ type Block =
   | { type: "code"; lang: string; content: string }
   | { type: "list"; ordered: boolean; items: string[] }
   | { type: "table"; header: string[]; alignments: Alignment[]; rows: string[][] }
+  | { type: "quote"; content: string }
+  | { type: "rule" }
   | { type: "paragraph"; content: string };
 
 const HEADING_RE = /^(#{1,6})\s+(.*)$/;
 const FENCE_RE = /^```(\S*)\s*$/;
 const UL_ITEM_RE = /^[-*]\s+(.*)$/;
 const OL_ITEM_RE = /^\d+\.\s+(.*)$/;
+const QUOTE_RE = /^>\s?(.*)$/;
+const RULE_RE = /^(-{3,}|_{3,}|\*{3,})\s*$/;
 // A GFM-style table needs a header row followed immediately by a
 // delimiter row of dash/colon groups, one per column (e.g. `|---|:--:|`
 // or without the outer pipes) — the delimiter row is what distinguishes
@@ -101,6 +105,26 @@ function splitIntoBlocks(text: string): Block[] {
       continue;
     }
 
+    if (RULE_RE.test(line.trim())) {
+      blocks.push({ type: "rule" });
+      i++;
+      continue;
+    }
+
+    const quoteMatch = QUOTE_RE.exec(line);
+    if (quoteMatch) {
+      const quoted = [quoteMatch[1]!];
+      i++;
+      while (i < lines.length) {
+        const next = QUOTE_RE.exec(lines[i]!);
+        if (!next) break;
+        quoted.push(next[1]!);
+        i++;
+      }
+      blocks.push({ type: "quote", content: quoted.join(" ") });
+      continue;
+    }
+
     const headingMatch = HEADING_RE.exec(line);
     if (headingMatch) {
       blocks.push({ type: "heading", level: headingMatch[1]!.length, content: headingMatch[2]! });
@@ -159,7 +183,7 @@ function splitIntoBlocks(text: string): Block[] {
     i++;
     while (i < lines.length) {
       const next = lines[i]!;
-      if (next.trim() === "" || FENCE_RE.test(next) || HEADING_RE.test(next) || UL_ITEM_RE.test(next) || OL_ITEM_RE.test(next) || isTableStart(lines, i)) break;
+      if (next.trim() === "" || FENCE_RE.test(next) || HEADING_RE.test(next) || UL_ITEM_RE.test(next) || OL_ITEM_RE.test(next) || QUOTE_RE.test(next) || RULE_RE.test(next.trim()) || isTableStart(lines, i)) break;
       paragraphLines.push(next);
       i++;
     }
@@ -302,6 +326,15 @@ export function renderMarkdown(text: string, options: MarkdownRenderOptions): Do
         fragment.appendChild(renderTable(block, options));
         break;
       }
+      case "quote": {
+        const quote = document.createElement("blockquote");
+        quote.appendChild(renderInline(block.content, options));
+        fragment.appendChild(quote);
+        break;
+      }
+      case "rule":
+        fragment.appendChild(document.createElement("hr"));
+        break;
       case "paragraph": {
         const el = document.createElement("p");
         el.appendChild(renderInline(block.content, options));
