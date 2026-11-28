@@ -455,7 +455,7 @@ npm run eval:real -- embedded:qwen-coder-3b
 npm run eval:real -- "server:http://localhost:8089/v1|qwen7b" fix,count --verbose
 ```
 
-The first argument is `embedded:<model id>` or `server:<base url>|<model name>`. The second argument, optional, is a comma-separated list of tasks. `--verbose` shows each tool call and its result. `--out report.json` saves the results. The command exits with code 1 if one task fails. The agent works in a temporary copy and every approval is granted automatically, so use only a local model you trust. Run it before a release and after a change to the agent loop, the prompts or the default model. Results on 28 Nov 2026: `qwen-coder-7b` passes 6 of 6 tasks. `qwen-coder-3b` passes 4 of 6: it also rewrites the test file when it fixes the bug, and it answers the payment question without reading a file.
+The first argument is `embedded:<model id>` or `server:<base url>|<model name>`. The second argument, optional, is a comma-separated list of tasks. `--verbose` shows each tool call and its result. `--out report.json` saves the results. The command exits with code 1 if one task fails. The agent works in a temporary copy. The check approves only file edits there and the project's own test command. It refuses every other request and lists it as "refused" in the output. Run it before a release and after a change to the agent loop, the prompts or the default model. Results on 28 Nov 2026: `qwen-coder-7b` passes 6 of 6 tasks. `qwen-coder-3b` passes 4 of 6: it also rewrites the test file when it fixes the bug, and it answers the payment question without reading a file.
 
 
 

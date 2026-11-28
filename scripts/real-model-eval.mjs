@@ -15,13 +15,14 @@
 // Exit code: 0 when every scenario passes, 1 when one fails, 2 for a usage
 // or start-up problem.
 //
-// The agent runs in a throw-away copy of the fixture and every approval is
-// granted automatically, so run it only against a local model you trust.
+// The agent runs in a throw-away copy of the fixture. Only file edits there and
+// the project's own test command are approved; every other request is refused
+// and shown as "refused" in the output.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildFixture, SCENARIOS } from "./real-model-eval-scenarios.mjs";
+import { buildFixture, SCENARIOS, isSafeForEval } from "./real-model-eval-scenarios.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = process.env.LA_DIST ?? path.join(ROOT, "dist");
@@ -71,7 +72,10 @@ if (embedded) {
 const health = await provider.healthCheck();
 if (!health.ok) usage(2, `The model is not ready: ${health.error}`);
 
+let refused = [];
+
 async function runScenario(name) {
+  refused = [];
   const spec = SCENARIOS[name];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `la-eval-${name}-`));
   const { testFileHash } = buildFixture(dir);
@@ -82,7 +86,11 @@ async function runScenario(name) {
     tools: defaultToolRegistry(undefined, { taskList: !embedded, delegate: !embedded, webSearch: false }),
     permissionMode: spec.mode,
     getHooks: async () => [],
-    onApprovalNeeded: async () => ({ approved: true }),
+    onApprovalNeeded: async (call) => {
+      if (isSafeForEval(call)) return { approved: true };
+      refused.push(`${call.name} ${JSON.stringify(call.arguments).slice(0, 120)}`);
+      return { approved: false };
+    },
   });
   const turns = [];
   const started = Date.now();
@@ -113,7 +121,7 @@ async function runScenario(name) {
   const failures = spec.check({ dir, testFileHash, turns });
   for (const t of turns) if (t.errors.length) failures.push(...t.errors);
   fs.rmSync(dir, { recursive: true, force: true });
-  return { name, pass: failures.length === 0, failures, seconds: Math.round((Date.now() - started) / 1000), tools: turns.flatMap((t) => t.tools.map((x) => x.name)),
+  return { name, refused: [...refused], pass: failures.length === 0, failures, seconds: Math.round((Date.now() - started) / 1000), tools: turns.flatMap((t) => t.tools.map((x) => x.name)),
     calls: turns.flatMap((t) => t.tools), answer: turns[turns.length - 1]?.text.trim().slice(0, 400) ?? "" };
 }
 
@@ -123,6 +131,7 @@ for (const name of names) {
   results.push(r);
   console.log(`${r.pass ? "PASS" : "FAIL"}  ${name.padEnd(13)} ${String(r.seconds).padStart(4)} s  tools: ${r.tools.join(",") || "none"}`);
   for (const f of r.failures) console.log(`        - ${f}`);
+  for (const x of r.refused) console.log(`        ! refused: ${x}`);
   if (verbose) {
     for (const c of r.calls) console.log(`        > ${c.name} ${c.args ?? ""}\n          ${c.result ?? ""}`);
     console.log(`        answer: ${r.answer.replace(/\s+/g, " ")}`);
