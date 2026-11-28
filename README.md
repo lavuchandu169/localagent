@@ -460,7 +460,7 @@ The first argument is `embedded:<model id>` or `server:<base url>|<model name>`.
 
 ### Interface smoothness check
 
-A second check opens the real desktop app and measures how a streamed answer feels. A fake model server sends one long answer with headings, a table, a code block and a quote. The check records the frame times, the long tasks and the layout shift. It also checks the scrolling: the view must follow the end of the answer, stay in place when the reader scrolls up, and return to the end when the reader sends a new message. It saves screenshots and exits with code 1 if a limit is missed.
+A second check opens the real desktop app and measures how a streamed answer feels. A fake model server sends one long answer with headings, a table, a code block and a quote. The check records the frame times, the long tasks and the layout shift. It also checks the scrolling: the view must follow the end of the answer, stay in place when the reader scrolls up, and return to the end when the reader sends a new message. It also checks that a new empty chat shows a greeting that goes away after the first message, that a tool card reads in plain words (for example "Listed the workspace folder"), and that an allowed tool call leaves no permission line. It saves screenshots and exits with code 1 if a limit is missed.
 
 ```
 npm run build
