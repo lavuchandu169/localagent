@@ -41,3 +41,19 @@ export function summarizeToolCall(name: string, args: Record<string, unknown>, d
   }
   return json && json !== "{}" ? shorten(`${name}(${json})`) : name;
 }
+
+/**
+ * The whole call, never shortened: the tool name and every argument as
+ * indented JSON. An approval prompt shows this, because the short title above
+ * cuts long text and joins lines, and a person who approves a command must be
+ * able to read all of it.
+ */
+export function fullCallText(name: string, args: Record<string, unknown>): string {
+  let json: string;
+  try {
+    json = JSON.stringify(args, null, 2) ?? "{}";
+  } catch {
+    json = "(the arguments could not be shown)";
+  }
+  return `${name}\n${json}`;
+}

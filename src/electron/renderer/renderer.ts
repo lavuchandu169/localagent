@@ -44,7 +44,7 @@ import { initFreellmapiFallbackPanel, openFreellmapiFallbackPanel, closeFreellma
 import { byId, errorMessage, withBusyLabel } from "./domHelpers.js";
 import { createFrameCoalescer } from "./rafCoalesce.js";
 import { createStreamRenderer } from "./streamRender.js";
-import { summarizeToolCall } from "./toolSummary.js";
+import { summarizeToolCall, fullCallText } from "./toolSummary.js";
 import { isNearBottom } from "./streamScroll.js";
 import { createDebouncer } from "./debounce.js";
 import { formatDoneLine } from "./doneLine.js";
@@ -1594,6 +1594,12 @@ function renderEvent(event: AgentEvent): void {
         scrollEventLogToBottom();
         break;
       }
+      // What the person approves must be readable in full. The card title is a short
+      // summary that cuts long text and joins lines, so the whole call is shown here.
+      const fullCall = document.createElement("pre");
+      fullCall.className = "tool-card-full";
+      fullCall.textContent = fullCallText(event.call.name, event.call.arguments);
+      card.appendChild(fullCall);
       const prompt = document.createElement("div");
       prompt.className = "permission-prompt";
       const approve = document.createElement("button");

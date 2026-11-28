@@ -2466,6 +2466,21 @@ label .hint-text {
   }
 }
 
+/* The whole call shown with an approval prompt: nothing cut, scrollable when long. */
+.tool-card-full {
+  margin: 6px 0 4px;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--bg-raised);
+  border-radius: 8px;
+}
+
 .tool-card-ok {
   color: var(--accent);
   margin-top: 4px;

@@ -1,4 +1,4 @@
-import { summarizeToolCall } from "../../electron/renderer/toolSummary.js";
+import { summarizeToolCall, fullCallText } from "../../electron/renderer/toolSummary.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -25,6 +25,22 @@ check("an unknown tool keeps its name and arguments", summarizeToolCall("github_
 check("an unknown tool with no arguments is just its name", summarizeToolCall("ping", {}, true) === "ping");
 check("a non-string argument does not throw", summarizeToolCall("read_file", { path: 5 as unknown as string }, true) === "Read");
 check("an argument that cannot be turned into JSON does not throw", (() => { const a: Record<string, unknown> = {}; a.self = a; return summarizeToolCall("mystery", a, true) === "mystery"; })());
+
+console.log("\nfullCallText (what an approval prompt shows):");
+{
+  const tail = "; rm -rf ~/important";
+  const command = "echo safe" + "a".repeat(300) + tail;
+  const full = fullCallText("run_command", { command });
+  check("the tail of a long command is not cut", full.includes(tail));
+  check("the title would have cut that same command", !summarizeToolCall("run_command", { command }, false).includes("rm -rf"));
+  check("the whole padding is kept", full.includes("a".repeat(300)));
+  check("runs of spaces are kept", fullCallText("run_command", { command: "a" + " ".repeat(50) + "b" }).includes(" ".repeat(50)));
+  check("a line break in a command is visible as \\n", fullCallText("run_command", { command: "a\nrm -rf b" }).includes("a\\nrm -rf b"));
+  check("it starts with the tool name", full.startsWith("run_command\n"));
+  check("every argument is listed", fullCallText("edit_file", { path: "a.js", content: "x" }).includes('"path": "a.js"') && fullCallText("edit_file", { path: "a.js", content: "x" }).includes('"content": "x"'));
+  check("a call with no arguments still renders", fullCallText("ping", {}) === "ping\n{}");
+  check("arguments that cannot be turned into JSON do not throw", (() => { const a: Record<string, unknown> = {}; a.self = a; return fullCallText("m", a).startsWith("m\n"); })());
+}
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed.`);
