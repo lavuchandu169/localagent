@@ -1,4 +1,4 @@
-import { summarizeToolCall, fullCallText, containsHiddenCharacters, makeHiddenCharactersVisible } from "../../electron/renderer/toolSummary.js";
+import { summarizeToolCall, fullCallText, containsHiddenCharacters, makeHiddenCharactersVisible, describeSkillApproval } from "../../electron/renderer/toolSummary.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -58,6 +58,24 @@ console.log("\nhidden characters in an approval prompt:");
   check("the same test twice gives the same answer (no sticky regex state)", containsHiddenCharacters(sneaky) && containsHiddenCharacters(sneaky));
   check("the short title does not draw the override either", !summarizeToolCall("run_command", { command: sneaky }, false).includes(rlo));
   check("a hidden character in the tool name is shown too", !fullCallText(`x${rlo}y`, {}).includes(rlo));
+}
+
+console.log("\nproject instructions and skills in plain words:");
+{
+  const args = { id: "project-instructions", name: "AGENTS.md", body: "# Rules\n- Use pnpm.", source: "user" };
+  check("the title names the file and does not show JSON", summarizeToolCall("load_skill", args, false) === "Reading the project instructions in AGENTS.md" && !summarizeToolCall("load_skill", args, false).includes("{"));
+  check("the title changes once it is done", summarizeToolCall("load_skill", args, true) === "Using the project instructions in AGENTS.md");
+  check("a skill reads as a skill", summarizeToolCall("load_skill", { id: "deploy", name: "Deploy", body: "x" }, true) === "Loaded the skill Deploy");
+  const d = describeSkillApproval("load_skill", args);
+  check("the card asks a plain question", d?.question === "Use these instructions?" && d.approveLabel === "Use them" && d.denyLabel === "Skip");
+  check("the card names the file and says it lasts the whole session", !!d && d.intro.includes("AGENTS.md") && /whole session/.test(d.intro));
+  check("the card shows the whole file text, not JSON", d?.body === "# Rules\n- Use pnpm.");
+  check("a long file is not shortened", describeSkillApproval("load_skill", { ...args, body: "x".repeat(20000) })?.body.length === 20000);
+  check("a hidden character in the file is shown as a code", !describeSkillApproval("load_skill", { ...args, body: "a\u202Eb" })!.body.includes("\u202E"));
+  check("a hidden character in the file name is shown as a code", !describeSkillApproval("load_skill", { ...args, name: "A\u202EM.md" })!.intro.includes("\u202E"));
+  check("a skill gets its own question", describeSkillApproval("load_skill", { id: "deploy", name: "Deploy", body: "x" })?.question === "Use this skill?");
+  check("another tool is not described this way", describeSkillApproval("run_command", { command: "ls" }) === null);
+  check("a load_skill with no body is not described this way", describeSkillApproval("load_skill", { id: "x" }) === null);
 }
 
 if (failures > 0) {

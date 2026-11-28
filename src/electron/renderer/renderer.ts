@@ -44,7 +44,7 @@ import { initFreellmapiFallbackPanel, openFreellmapiFallbackPanel, closeFreellma
 import { byId, errorMessage, withBusyLabel } from "./domHelpers.js";
 import { createFrameCoalescer } from "./rafCoalesce.js";
 import { createStreamRenderer } from "./streamRender.js";
-import { summarizeToolCall, fullCallText, containsHiddenCharacters } from "./toolSummary.js";
+import { summarizeToolCall, fullCallText, containsHiddenCharacters, describeSkillApproval } from "./toolSummary.js";
 import { nextPinned } from "./streamScroll.js";
 import { createDebouncer } from "./debounce.js";
 import { formatDoneLine } from "./doneLine.js";
@@ -1488,7 +1488,7 @@ function renderEvent(event: AgentEvent): void {
         thinkingLineEl = logLine("Thinking…", "log-status log-thinking");
         break;
       }
-      logLine(event.message, "log-status");
+      logLine(event.message, event.message.startsWith("Warning:") ? "log-status log-warning" : "log-status");
       break;
     case "perf":
       perfBadge.textContent = formatPerfBadge(event.tokensPerSecond, event.contextUsedTokens, event.contextSizeTokens);
@@ -1601,9 +1601,17 @@ function renderEvent(event: AgentEvent): void {
       }
       // What the person approves must be readable in full. The card title is a short
       // summary that cuts long text and joins lines, so the whole call is shown here.
+      const skillText = describeSkillApproval(event.call.name, event.call.arguments);
+      if (skillText) {
+        // A project's instructions or skill: say what is being asked in plain words, then show the file itself.
+        const intro = document.createElement("div");
+        intro.className = "tool-card-intro";
+        intro.textContent = skillText.intro;
+        card.appendChild(intro);
+      }
       const fullCall = document.createElement("pre");
       fullCall.className = "tool-card-full";
-      fullCall.textContent = fullCallText(event.call.name, event.call.arguments);
+      fullCall.textContent = skillText ? skillText.body : fullCallText(event.call.name, event.call.arguments);
       card.appendChild(fullCall);
       if (containsHiddenCharacters(JSON.stringify(event.call.arguments) + event.call.name)) {
         const warning = document.createElement("div");
@@ -1615,10 +1623,11 @@ function renderEvent(event: AgentEvent): void {
       prompt.className = "permission-prompt";
       const approve = document.createElement("button");
       approve.className = "approve-btn";
-      approve.textContent = "Approve";
+      approve.textContent = skillText ? skillText.approveLabel : "Approve";
       const deny = document.createElement("button");
       deny.className = "deny-btn";
-      deny.textContent = "Deny";
+      deny.textContent = skillText ? skillText.denyLabel : "Deny";
+      if (skillText) prompt.dataset.question = skillText.question;
       // Offered only when the agent says this exact command may be remembered for the workspace.
       const always = event.canRemember ? document.createElement("button") : null;
       if (always) {

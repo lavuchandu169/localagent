@@ -45,6 +45,11 @@ function shorten(text: string): string {
  * as one from an MCP server, keeps its own name with its arguments.
  */
 export function summarizeToolCall(name: string, args: Record<string, unknown>, done: boolean): string {
+  if (name === "load_skill") {
+    const label = typeof args.name === "string" && args.name.trim() ? shorten(args.name) : typeof args.id === "string" ? shorten(args.id) : "";
+    if (args.id === "project-instructions") return `${done ? "Using" : "Reading"} the project instructions${label ? ` in ${label}` : ""}`;
+    return `${done ? "Loaded" : "Loading"} the skill${label ? ` ${label}` : ""}`;
+  }
   const phrase = PHRASES[name];
   if (phrase) {
     const value = args[phrase.field];
@@ -76,4 +81,37 @@ export function fullCallText(name: string, args: Record<string, unknown>): strin
     json = "(the arguments could not be shown)";
   }
   return `${makeHiddenCharactersVisible(name)}\n${makeHiddenCharactersVisible(json)}`;
+}
+
+/** The words for the approval card of a skill or a project instructions file. */
+export interface SkillApprovalText {
+  intro: string;
+  /** The whole file text, never shortened: what the person approves is what the model will follow. */
+  body: string;
+  question: string;
+  approveLabel: string;
+  denyLabel: string;
+}
+
+/** Plain-language text for the card that asks whether to use a project's instructions file or skill. Returns null when the call is not one. */
+export function describeSkillApproval(name: string, args: Record<string, unknown>): SkillApprovalText | null {
+  if (name !== "load_skill" || typeof args.body !== "string") return null;
+  const file = typeof args.name === "string" && args.name.trim() ? makeHiddenCharactersVisible(args.name.trim()) : "a file";
+  const body = makeHiddenCharactersVisible(args.body);
+  if (args.id === "project-instructions") {
+    return {
+      intro: `This project has instructions in ${file}. If you use them, the model follows them for this whole session. Use them only if you trust this project.`,
+      body,
+      question: "Use these instructions?",
+      approveLabel: "Use them",
+      denyLabel: "Skip",
+    };
+  }
+  return {
+    intro: `This project has a skill called ${file}. If you use it, the model can follow it when it fits the task. Use it only if you trust this project.`,
+    body,
+    question: "Use this skill?",
+    approveLabel: "Use it",
+    denyLabel: "Skip",
+  };
 }

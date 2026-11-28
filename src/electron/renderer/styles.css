@@ -2157,6 +2157,14 @@ label .hint-text {
   font-style: italic;
 }
 
+/* A warning about the answer above it, for example that it names files that do not exist. */
+.log-warning {
+  font-style: normal;
+  color: var(--warn);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 /* Shown while the model has not answered yet; removed when text arrives. */
 .log-thinking {
   font-style: normal;
@@ -2612,6 +2620,18 @@ label .hint-text {
   color: var(--warn);
   font-size: 11px;
   margin-right: 2px;
+}
+
+.permission-prompt[data-question]::before {
+  content: attr(data-question);
+}
+
+.tool-card-intro {
+  margin: 6px 0 2px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
 }
 
 .permission-prompt button {
