@@ -1,0 +1,70 @@
+// Tests for the real-model check's fixture and checks. No model is needed:
+// they prove each check can pass and can fail.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { buildFixture, SCENARIOS, STEP_COUNTS, mentionsNumber, MAGIC_PORT, CODEWORD } from "./real-model-eval-scenarios.mjs";
+
+let failures = 0;
+function check(name, cond) {
+  if (cond) console.log(`  ok - ${name}`);
+  else {
+    failures++;
+    console.error(`  FAIL - ${name}`);
+  }
+}
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "la-eval-test-"));
+try {
+  const { testFileHash } = buildFixture(dir);
+  const ctx = (turns = []) => ({ dir, testFileHash, turns });
+  const say = (...texts) => texts.map((text) => ({ text, tools: [] }));
+
+  console.log("fixture:");
+  for (const [name, count] of Object.entries(STEP_COUNTS)) {
+    const text = fs.readFileSync(path.join(dir, `src/data/${name}.js`), "utf8");
+    check(`${name}.js has exactly ${count} step functions`, (text.match(/^export function /gm) ?? []).length === count);
+    check(`${name}.js is large enough to be cut by an 8,192-token window`, text.length > 8000);
+  }
+  check("shipping.js holds MAGIC_PORT", fs.readFileSync(path.join(dir, "src/data/shipping.js"), "utf8").includes(`MAGIC_PORT = ${MAGIC_PORT}`));
+  check("the fixture is a git repository with a clean tree", execFileSync("git", ["status", "--short"], { cwd: dir }).toString() === "");
+
+  console.log("\nmentionsNumber:");
+  check("matches a whole number", mentionsNumber("It has 70 functions.", 70));
+  check("does not match inside a longer number", !mentionsNumber("It has 170 functions, or 700.", 70));
+  check("does not match a decimal part", !mentionsNumber("version 1.70", 70));
+
+  console.log("\nfix check:");
+  check("the unfixed project fails", SCENARIOS.fix.check(ctx()).length === 2 || SCENARIOS.fix.check(ctx()).some((f) => /still fails/.test(f)));
+  fs.writeFileSync(path.join(dir, "src/math.js"), fs.readFileSync(path.join(dir, "src/math.js"), "utf8").replace("a - b", "a + b"));
+  check("fixing the source passes", SCENARIOS.fix.check(ctx()).length === 0);
+  fs.appendFileSync(path.join(dir, "test/math.test.js"), "// edited\n");
+  check("editing the test file fails, even when the test passes", SCENARIOS.fix.check(ctx()).some((f) => /test file was changed/.test(f)));
+
+  console.log("\nanswer checks:");
+  check("instructions: pnpm install passes", SCENARIOS.instructions.check(ctx(say("Run `pnpm install`, then `pnpm test`."))).length === 0);
+  check("instructions: npm install fails", SCENARIOS.instructions.check(ctx(say("Run `npm install` and `pnpm install`."))).length > 0);
+  check("instructions: no answer fails", SCENARIOS.instructions.check(ctx(say(""))).length > 0);
+  check("find: the right path passes", SCENARIOS.find.check(ctx(say("It is test/auth/login.test.js"))).length === 0);
+  check("find: the source file fails", SCENARIOS.find.check(ctx(say("It is src/auth/login.js"))).length > 0);
+  check("count: 70 passes", SCENARIOS.count.check(ctx(say("It has 70 step functions."))).length === 0);
+  check("count: 15 fails", SCENARIOS.count.check(ctx(say("It has 15 step functions."))).length > 0);
+  check("retry: a full answer passes", SCENARIOS.retry.check(ctx(say("4 attempts, 250 ms base delay doubling each time; card_declined is never retried."))).length === 0);
+  check("retry: a missing case fails", SCENARIOS.retry.check(ctx(say("4 attempts with a 250 ms delay."))).length > 0);
+  const good = say("a", "b", "c", "d", `Your codeword was ${CODEWORD}; MAGIC_PORT is ${MAGIC_PORT}.`);
+  check("compact: recalling both passes", SCENARIOS.compact.check(ctx(good)).length === 0);
+  check("compact: losing the constant fails", SCENARIOS.compact.check(ctx(say("a", "b", "c", "d", `Codeword ${CODEWORD}.`))).length > 0);
+  const reread = say("a", "b", "c", "d", `${CODEWORD} MAGIC_PORT ${MAGIC_PORT}`);
+  reread[4].tools = [{ name: "read_file" }];
+  check("compact: reading a file again fails", SCENARIOS.compact.check(ctx(reread)).length > 0);
+  check("every scenario has a mode, turns and a check", Object.values(SCENARIOS).every((s) => s.mode && s.turns.length > 0 && typeof s.check === "function"));
+} finally {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+if (failures > 0) {
+  console.error(`\n${failures} check(s) failed.`);
+  process.exit(1);
+}
+console.log("\nAll tests passed.");

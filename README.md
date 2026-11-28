@@ -444,6 +444,19 @@ npm test
 
 This project uses no test framework. Plain Node scripts live under `src/test/`, split into `core/`, `electron/`, `providers/`, and `tools/`, mirroring `src/` itself. Each test uses a hand-rolled `check(name, condition)` assertion. `scripts/run-tests.mjs` finds and runs every test automatically: every `dist/test/**/*.test.js` file and every `scripts/*.test.mjs` file runs on its own, so a new test file is never silently left out. CI also runs this suite on every push, and this gates the release workflow. The suite covers: command-risk classification; permission decisions in every mode; a full scripted agent run; Google OAuth token and PKCE handling; MCP client connection, tool-adapter, and registry behavior; multi-session tab-state transitions; Hugging Face model search; the Electron session registry (start, provider selection, event streaming, cancellation), through `MockProvider`; local session persistence; diff and checkpoint computation; Drive-backed cloud sync (create, read, update, delete, and reconcile) against a fake `fetch`; cross-provider rate-limit fallback order; and the bundled free-tier router's lifecycle (startup, shutdown, crash-handler isolation), against a fake bundle, never the real vendored server. These tests check real behavior. They do not just check framework mocks.
 
+### Real-model check
+
+`npm test` uses a scripted model, so it cannot show how the agent behaves with a real model. A second check does. It runs six tasks on a small generated project: follow the project rules, find a file, fix a bug, count the functions in a large file, answer from several files, and remember a fact after the conversation is shortened. Each result is checked against a fact the model cannot change: the project's own test run, a number counted when the project is generated, or a constant written in one file. A model never grades itself.
+
+```
+npm run build
+npm run eval:real -- embedded:qwen-coder-3b
+npm run eval:real -- "server:http://localhost:8089/v1|qwen7b" fix,count --verbose
+```
+
+The first argument is `embedded:<model id>` or `server:<base url>|<model name>`. The second argument, optional, is a comma-separated list of tasks. `--verbose` shows each tool call and its result. `--out report.json` saves the results. The command exits with code 1 if one task fails. The agent works in a temporary copy and every approval is granted automatically, so use only a local model you trust. Run it before a release and after a change to the agent loop, the prompts or the default model. Results on 28 Nov 2026: `qwen-coder-7b` passes 6 of 6 tasks. `qwen-coder-3b` passes 4 of 6: it also rewrites the test file when it fixes the bug, and it answers the payment question without reading a file.
+
+
 ## Contributing
 
 Development happens directly on short-lived branches, merged into `main`. This branch is protected, and it is always releasable: every merge cuts a release automatically. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, and for how CI is set up. If you find a security issue, see [SECURITY.md](SECURITY.md) instead of opening a public issue.
