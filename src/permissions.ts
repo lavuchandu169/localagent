@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isWithin } from "./workspacePath.js";
 import type { PermissionMode, PermissionDecision, ToolCall, PermissionLevel } from "./types.js";
 import { KNOWN_VERIFY_COMMANDS } from "./verifyCommand.js";
 
@@ -146,7 +147,7 @@ function escapesWorkspaceOnDisk(workspaceRoot: string, relPath: string): boolean
 }
 
 function isWithinSync(candidate: string, root: string): boolean {
-  return candidate === root || candidate.startsWith(root + path.sep);
+  return isWithin(candidate, root);
 }
 
 export function hasEscapingArguments(cmd: string, workspaceRoot?: string): boolean {

@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isWithin } from "./workspacePath.js";
 import { classifyCommand, hasShellMetacharacters } from "./permissions.js";
 
 /**
@@ -126,7 +127,7 @@ export async function listAllowedCommands(filePath: string, workspaceRoot: strin
 }
 
 function isSameOrNested(a: string, b: string): boolean {
-  return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+  return isWithin(a, b);
 }
 
 /** Returns false when the command cannot be remembered or the workspace is at its limit. */
