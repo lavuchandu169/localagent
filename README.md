@@ -504,6 +504,19 @@ npm rebuild better-sqlite3
 
 `npm run rebuild:native` prepares the database module for Electron. After the check, run `npm rebuild better-sqlite3` to prepare it for Node again, or `npm test` fails. The first run of this check found 7 failing rules and two keyboard problems (dialogs did not hold focus, and closing a tab with the keyboard lost focus). All are fixed.
 
+
+### Release checks
+
+One command runs every check that should pass before a release, in the right order, and prints one verdict:
+
+```
+npm run release:checks
+npm run release:checks -- --model qwen-coder-7b
+npm run release:checks -- --eval embedded:qwen-coder-3b
+```
+
+The default run builds the app, runs the unit and integration tests, checks that each fixed security finding still has its code and test, and runs the interface smoothness check and the accessibility check in the real app. It takes about 3 minutes. `--model` adds the real-window check with a real local model. `--eval` adds the real-model tasks. `--skip-build` skips the build. `--verbose` shows the full output of every step. The command switches the database module between its Node build and its Electron build for you, and always switches it back to the Node build at the end, also after a failure or when you press Ctrl+C. The exit code is 0 when every check passed, 1 when a check failed, and 2 when a step could not run, for example because there is no screen or a model is not downloaded. Pass `--allow-skip` if you accept that. Before the first run, install the two tools the app checks use: `npm install --no-save playwright-core axe-core`.
+
 ## Contributing
 
 Development happens directly on short-lived branches, merged into `main`. This branch is protected, and it is always releasable: every merge cuts a release automatically. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, and for how CI is set up. If you find a security issue, see [SECURITY.md](SECURITY.md) instead of opening a public issue.
