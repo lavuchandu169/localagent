@@ -505,7 +505,7 @@ export class EmbeddedLlamaProvider implements ModelProvider {
         }),
       { signal: this.opts.signal }
     );
-    const llama = await getLlama();
+    let llama = await getLlama();
     this.llama = llama;
     // gpuLayers defaults to "auto", which sizes its VRAM-fitting math against
     // an "auto" contextSize (up to the model's full trained window) unless
@@ -516,7 +516,18 @@ export class EmbeddedLlamaProvider implements ModelProvider {
     try {
       model = await llama.loadModel({ modelPath, gpuLayers: { fitContext: { contextSize: EMBEDDED_CONTEXT_SIZE } } });
     } catch (err) {
-      throw new Error(await describeModelLoadFailure(err, modelPath));
+      console.error("[embedded-llama] loadModel failed:", err);
+      if (!llama.gpu) throw new Error(await describeModelLoadFailure(err, modelPath));
+      // A GPU backend (Vulkan/CUDA) that can't take this model — often a driver or VRAM problem on Windows — fails with the same generic "Failed to load model". Retry on the CPU before giving up.
+      try {
+        await llama.dispose();
+        llama = await getLlama({ gpu: false });
+        this.llama = llama;
+        model = await llama.loadModel({ modelPath });
+      } catch (cpuErr) {
+        console.error("[embedded-llama] CPU retry failed:", cpuErr);
+        throw new Error(await describeModelLoadFailure(cpuErr, modelPath));
+      }
     }
     this.model = model;
     this.gpuStatus = describeGpuStatus(llama.gpu, model.gpuLayers);
