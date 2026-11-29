@@ -49,10 +49,11 @@ export function openOverlayPanel(panel: HTMLElement): void {
   if (!wasHidden && openState.has(panel)) return; // already open: keep the first opener
   // A dialog that does not hold focus lets Tab wander into the page behind it. Keep Tab inside, move
   // focus in when it opens, and give focus back to whatever opened it when it closes.
-  const opener = document.activeElement;
+  const doc = panel.ownerDocument;
+  const opener = doc.activeElement;
   const onKeydown = (e: KeyboardEvent) => {
     if (e.key !== "Tab") return;
-    const target = wrapFocusTarget(focusableElements(panel), document.activeElement, e.shiftKey);
+    const target = wrapFocusTarget(focusableElements(panel), doc.activeElement, e.shiftKey);
     if (target) {
       e.preventDefault();
       target.focus();
@@ -60,7 +61,7 @@ export function openOverlayPanel(panel: HTMLElement): void {
   };
   panel.addEventListener("keydown", onKeydown);
   openState.set(panel, { opener, onKeydown });
-  if (!panel.contains(document.activeElement)) initialFocusTarget(focusableElements(panel))?.focus();
+  if (!panel.contains(doc.activeElement)) initialFocusTarget(focusableElements(panel))?.focus();
 }
 
 /** Plays the panel's closing animation, then sets `hidden` once it ends
@@ -80,8 +81,10 @@ export function closeOverlayPanel(panel: HTMLElement): void {
       panel.removeEventListener("keydown", state.onKeydown);
       openState.delete(panel);
       // Give focus back to the control that opened the dialog, unless focus already went somewhere useful.
-      const focusLost = !document.activeElement || document.activeElement === document.body || panel.contains(document.activeElement);
-      if (focusLost && state.opener instanceof HTMLElement && document.contains(state.opener)) state.opener.focus();
+      const doc = panel.ownerDocument;
+      const focusLost = !doc.activeElement || doc.activeElement === doc.body || panel.contains(doc.activeElement);
+      const opener = state.opener as HTMLElement | null;
+      if (focusLost && opener && typeof opener.focus === "function" && doc.contains(opener)) opener.focus();
     }
   };
   panel.addEventListener("animationend", finish, { once: true });
