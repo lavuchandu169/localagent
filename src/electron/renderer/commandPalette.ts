@@ -127,8 +127,10 @@ function renderCommandPaletteResults(deps: CommandPaletteDeps): void {
     li.id = paletteOptionId(i);
     li.setAttribute("role", "option");
     li.setAttribute("aria-selected", i === paletteSelectedIndex ? "true" : "false");
-    const button = document.createElement("button");
-    button.type = "button";
+    // A plain element, not a button: the input drives the options through aria-activedescendant, and a
+    // focusable control inside an option is not allowed (a screen reader could not reach both).
+    const button = document.createElement("div");
+    button.className = "command-palette-option";
     button.textContent = cmd.label;
     if (cmd.hint) {
       const hintSpan = document.createElement("span");

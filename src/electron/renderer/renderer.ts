@@ -44,6 +44,7 @@ import { initFreellmapiFallbackPanel, openFreellmapiFallbackPanel, closeFreellma
 import { byId, errorMessage, withBusyLabel } from "./domHelpers.js";
 import { createFrameCoalescer } from "./rafCoalesce.js";
 import { createStreamRenderer } from "./streamRender.js";
+import { downloadLabelText, isStalled, startFailureMessage } from "./downloadText.js";
 import { summarizeToolCall, fullCallText, containsHiddenCharacters, describeSkillApproval } from "./toolSummary.js";
 import { nextPinned } from "./streamScroll.js";
 import { createDebouncer } from "./debounce.js";
@@ -327,6 +328,11 @@ const planFirstCheckbox = byId<HTMLInputElement>("plan-first");
 const modeDescription = byId<HTMLSpanElement>("mode-description");
 const startSessionBtn = byId<HTMLButtonElement>("start-session");
 const startError = byId<HTMLDivElement>("start-error");
+/** The only place that writes the message under Start session, so a quiet note never leaves its styling on a later error. */
+function setStartError(text: string, isNote = false): void {
+  startError.textContent = text;
+  startError.classList.toggle("is-note", isNote);
+}
 const taskInput = byId<HTMLTextAreaElement>("task-input");
 const runTaskBtn = byId<HTMLButtonElement>("run-task");
 const stopTaskBtn = byId<HTMLButtonElement>("stop-task");
@@ -1838,7 +1844,19 @@ let downloadInProgress = false;
 /** Which tab's beginSession call claimed the in-flight model download (null when nothing is downloading). Only that call may clear `downloadInProgress`/the progress row when it finishes — see beginSession's finally. */
 let downloadOwnerTabId: string | null = null;
 
+/** When the last progress event came, and what it said, so a stalled download can say so. */
+let lastProgressEventAt = 0;
+let lastProgressStatus: { downloadedSize: number; totalSize: number } | null = null;
+setInterval(() => {
+  if (!downloadInProgress || !lastProgressStatus) return;
+  if (isStalled(lastProgressEventAt, Date.now())) {
+    downloadLabel.textContent = downloadLabelText({ downloaded: formatBytes(lastProgressStatus.downloadedSize), total: formatBytes(lastProgressStatus.totalSize), bytesPerSecond: null, stalled: true });
+  }
+}, 1000);
+
 window.agent.onDownloadProgress((status) => {
+  lastProgressEventAt = Date.now();
+  lastProgressStatus = { downloadedSize: status.downloadedSize, totalSize: status.totalSize };
   downloadInProgress = true;
   downloadProgressRow.hidden = false;
   const pct = status.totalSize > 0 ? (status.downloadedSize / status.totalSize) * 100 : 0;
@@ -1859,7 +1877,7 @@ window.agent.onDownloadProgress((status) => {
     progressLastBytes = status.downloadedSize;
   }
 
-  downloadLabel.textContent = `Downloading model: ${formatBytes(status.downloadedSize)} / ${formatBytes(status.totalSize)}${speedText}`;
+  downloadLabel.textContent = downloadLabelText({ downloaded: formatBytes(status.downloadedSize), total: formatBytes(status.totalSize), bytesPerSecond: speedText ? speedText.replace(/^ — /, "").replace(/\/s$/, "") : null, stalled: false });
 });
 
 /** Reads the provider config the Model select (plus its dependent fields) currently describes — shared by beginSession and applySessionEdits, which needs it BEFORE deciding whether beginSession's tear-down-and-rebuild path is even safe to take. */
@@ -1991,7 +2009,7 @@ async function beginSession(tab: TabState, resume?: ResumePayload): Promise<void
   // uses the config already captured onto the tab itself.
   if (isActiveTab(tab)) {
     captureFormIntoTab();
-    startError.textContent = "";
+    setStartError("");
   }
 
   const provider = tab.provider;
@@ -2021,7 +2039,7 @@ async function beginSession(tab: TabState, resume?: ResumePayload): Promise<void
     if (!cached[provider.size]) {
       if (downloadInProgress) {
         if (isActiveTab(tab)) {
-          startError.textContent = "Another tab is already downloading a model — wait for it to finish before starting a session that needs a download.";
+          setStartError("Another tab is already downloading a model — wait for it to finish before starting a session that needs a download.");
           startSessionBtn.disabled = false;
           startSessionBtn.textContent = "Start session";
         }
@@ -2100,7 +2118,8 @@ async function beginSession(tab: TabState, resume?: ResumePayload): Promise<void
       // main.ts's agent:start-session handler already turns that specific
       // case into the plain "Download cancelled." message before it ever
       // reaches the renderer, so this can just show whatever it received.
-      startError.textContent = ipcErrorText(err);
+      const failure = startFailureMessage(ipcErrorText(err));
+      setStartError(failure.text, failure.isNote);
       startSessionBtn.disabled = false;
       startSessionBtn.textContent = "Start session";
       editSettingsBtn.hidden = true;
@@ -2203,7 +2222,7 @@ async function applySessionEdits(): Promise<void> {
   captureFormIntoTab();
   const newProvider = tab.provider;
   const newMode = tab.mode;
-  startError.textContent = "";
+  setStartError("");
 
   if (providerConfigsEqual(newProvider, tab.activeProvider)) {
     startSessionBtn.disabled = true;
@@ -2219,7 +2238,7 @@ async function applySessionEdits(): Promise<void> {
     // unless this tab is still the one it's showing.
     if (!ok) {
       if (isActiveTab(tab)) {
-        startError.textContent = "Couldn't apply changes — the session may have already ended.";
+        setStartError("Couldn't apply changes — the session may have already ended.");
         startSessionBtn.disabled = false;
         startSessionBtn.textContent = "Edit settings…";
       }
@@ -2239,7 +2258,7 @@ async function applySessionEdits(): Promise<void> {
   try {
     const snapshot = await window.agent.getLiveSession(idBeingEdited);
     if (!snapshot) {
-      if (isActiveTab(tab)) startError.textContent = "Couldn't read the current session to apply changes.";
+      if (isActiveTab(tab)) setStartError("Couldn't read the current session to apply changes.");
       return;
     }
     // Read BEFORE cancelSession disposes this session — the checkpoint
@@ -2400,8 +2419,13 @@ function renderTabStrip(): void {
   tabStripList.innerHTML = "";
   for (const tabId of tabRegistry.order) {
     const tab = tabRegistry.tabs.get(tabId)!;
+    // The wrapper holds two sibling controls: the tab and its close button. A button nested inside a
+    // tab is not allowed (a screen reader cannot reach both), so the wrapper has no role of its own.
+    const wrapper = document.createElement("div");
+    wrapper.className = "tab-strip-item" + (tabId === tabRegistry.activeTabId ? " active" : "");
+    wrapper.setAttribute("role", "presentation");
     const item = document.createElement("div");
-    item.className = "tab-strip-item" + (tabId === tabRegistry.activeTabId ? " active" : "");
+    item.className = "tab-strip-item-tab";
     item.setAttribute("role", "tab");
     item.tabIndex = 0;
     item.setAttribute("aria-selected", tabId === tabRegistry.activeTabId ? "true" : "false");
@@ -2421,9 +2445,13 @@ function renderTabStrip(): void {
     close.type = "button";
     close.className = "tab-strip-item-close";
     close.textContent = "×";
-    close.setAttribute("aria-label", `Close ${tab.title ?? "New session"}`);
-    close.addEventListener("click", (e) => {
-      e.stopPropagation();
+    // The mouse target for closing. A tab list may hold only tabs, so keyboard and screen reader users
+    // close a tab with the Delete key on the tab itself (see aria-keyshortcuts below).
+    close.setAttribute("aria-hidden", "true");
+    close.tabIndex = -1;
+    item.setAttribute("aria-keyshortcuts", "Delete");
+    item.setAttribute("aria-label", `${tab.title ?? "New session"}. Press Delete to close.`);
+    const closeThisTab = (viaKeyboard = false): void => {
       closeTab(tabRegistry, tabId);
       renderTabStrip();
       // Closing a tab always frees a slot, so any "cap reached" message from
@@ -2450,23 +2478,28 @@ function renderTabStrip(): void {
       // (.active) — repaint those markers now rather than leaving them
       // stale until some unrelated refresh happens to fire.
       void refreshSessionList(sessionSearchInput.value.trim());
+      // Closing with the keyboard must not drop focus: put it on the tab that is now open.
+      if (viaKeyboard) tabStripList.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    };
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeThisTab();
     });
-    item.appendChild(close);
+    wrapper.appendChild(item);
+    wrapper.appendChild(close);
 
     item.addEventListener("click", () => switchToTab(tabId));
     item.addEventListener("keydown", (e) => {
-      // Only react when the tab itself is focused — this listener also
-      // sees a keydown that bubbles up from the nested close button
-      // (e.target === close), which already handles its own Enter/Space
-      // activation natively; acting on it here too would both switch to
-      // the tab AND close it from a single keypress.
       if (e.target !== item) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         switchToTab(tabId);
+      } else if (e.key === "Delete") {
+        e.preventDefault();
+        closeThisTab(true);
       }
     });
-    tabStripList.appendChild(item);
+    tabStripList.appendChild(wrapper);
   }
   tabStripNew.disabled = tabRegistry.order.length >= MAX_OPEN_TABS;
 }
@@ -2527,7 +2560,7 @@ function resetToSetup(): void {
   editSettingsBtn.textContent = "Edit settings…";
   revertCheckpointBtn.hidden = true;
   resetChangesPanel();
-  startError.textContent = "";
+  setStartError("");
   // Repaints the workspace text, model/mode/plan-first selects, draft task
   // (now empty), and attachment chips (now empty) from the tab's freshly
   // reset fields — the same restoration a tab switch does, just triggered by
@@ -2581,7 +2614,7 @@ async function resumeSession(id: string, triggerEl?: HTMLButtonElement): Promise
     // know there's no live session to reattach to instead.
     const record = liveSnapshot ? null : await window.agent.loadSession(id);
     if (!liveSnapshot && !record) {
-      startError.textContent = "Couldn't load this session — the saved file looks corrupted.";
+      setStartError("Couldn't load this session — the saved file looks corrupted.");
       return;
     }
 

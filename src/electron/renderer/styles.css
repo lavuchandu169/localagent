@@ -57,9 +57,11 @@
   --text: #d8d2c2;
   --text-dim: #8a8270;
   --accent: #c15f3c;
-  --accent-contrast: #17140f;
+  --accent-text: #e08a66; /* the accent as text on the panel background: the plain accent is too dim for small text */
+  --accent-contrast: #0b0906;
   --warn: #d89a2e;
   --danger: #f85149;
+  --on-danger: #1a0a0a; /* text on the danger colour: dark, because white on this red is 3.5:1 */
   --statusbar-bg: transparent;
   --statusbar-text: var(--text-dim);
   --diff-added: #3fb950;
@@ -92,8 +94,9 @@
   --bg-raised: #1c1c1c;
   --border: #050505;
   --text: #d4d4d4;
-  --text-dim: #6e6e6e;
+  --text-dim: #8e8e8e;
   --accent: #7fb8a0;
+  --accent-text: #7fb8a0;
   --accent-contrast: #0d1512;
   --warn: #d8c27f;
   --danger: #f85149;
@@ -114,6 +117,7 @@
   --text: #e8e8e8;
   --text-dim: #8a8a8a;
   --accent: #b89cfb;
+  --accent-text: #b89cfb;
   --accent-contrast: #1a1025;
   --warn: #f0b429;
   --danger: #ff5c5c;
@@ -133,9 +137,11 @@
   --text: #1f1c17;
   --text-dim: #6b6558;
   --accent: #ac4e2d;
+  --accent-text: #ac4e2d;
   --accent-contrast: #fff6ee;
   --warn: #b45309;
   --danger: #dc2626;
+  --on-danger: #ffffff;
   --success: #15803d;
   --info: #2563eb;
   --statusbar-bg: transparent;
@@ -443,6 +449,7 @@ summary:focus-visible {
 }
 
 #brand-name {
+  margin: 0;
   font-family: var(--font-sans);
   font-weight: 600;
   font-size: 12px;
@@ -531,10 +538,18 @@ summary:focus-visible {
   background: var(--bg);
   border-right: 1px solid var(--border);
   border-bottom: 2px solid transparent;
-  max-width: 160px;
+  max-width: 180px;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.15s ease, border-bottom-color 0.15s ease;
+}
+
+.tab-strip-item-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
 }
 
 .tab-strip-item.active {
@@ -999,7 +1014,7 @@ summary:focus-visible {
   border-top: 1px solid var(--border);
 }
 
-#command-palette-results button {
+#command-palette-results .command-palette-option {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -1014,15 +1029,15 @@ summary:focus-visible {
   cursor: pointer;
 }
 
-#command-palette-results button .command-palette-hint {
+#command-palette-results .command-palette-option .command-palette-hint {
   color: var(--text-dim);
   font-size: 11px;
   margin-left: auto;
   flex-shrink: 0;
 }
 
-#command-palette-results button:hover:not(:disabled),
-#command-palette-results button.selected {
+#command-palette-results .command-palette-option:hover,
+#command-palette-results .command-palette-option.selected {
   background: var(--bg-raised);
   transform: none;
 }
@@ -1440,8 +1455,10 @@ input:disabled {
 }
 
 a {
-  color: var(--accent);
-  text-decoration: none;
+  color: var(--accent-text, var(--accent));
+  /* A link inside text must not rely on its colour alone to be told apart. */
+  text-decoration: underline;
+  text-underline-offset: 2px;
   transition: color 0.15s ease;
 }
 
@@ -1935,7 +1952,7 @@ label .hint-text {
   padding: 7px 16px;
   align-self: flex-end;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
   border: none;
 }
 
@@ -1944,6 +1961,10 @@ label .hint-text {
 }
 
 #run textarea::placeholder {
+  color: var(--text-dim);
+}
+
+#start-error.is-note {
   color: var(--text-dim);
 }
 

@@ -489,6 +489,34 @@ npm rebuild better-sqlite3
 
 Use `--model qwen-coder-3b` for the model that 8 GB machines get. `npm run rebuild:native` prepares the database module for Electron. After the check, run `npm rebuild better-sqlite3` to prepare it for Node again, or `npm test` fails. Add `--out <folder>` to keep the screenshots. Results on 28 Nov 2026 on a 16 GB Mac: both models pass all 7 limits. The screen reacts in about 35 ms. The first answer text takes about 16 s with the 7B model and about 11 s with the 3B model. The slowest frame is about 18 ms.
 
+
+### Accessibility check
+
+A fourth check opens the real desktop app and tests that it works with a keyboard and a screen reader. It runs `axe-core`, a standard automated checker, on six screens in all four themes, and the limit is zero violations. It also tests the keyboard: every control shows where focus is, a dialog takes focus when it opens, Tab does not leave a dialog, Escape closes it and focus goes back to the button that opened it, and Delete closes the focused tab.
+
+```
+npm run build
+npm install --no-save playwright-core axe-core
+npm run rebuild:native
+npm run check:a11y
+npm rebuild better-sqlite3
+```
+
+`npm run rebuild:native` prepares the database module for Electron. After the check, run `npm rebuild better-sqlite3` to prepare it for Node again, or `npm test` fails. The first run of this check found 7 failing rules and two keyboard problems (dialogs did not hold focus, and closing a tab with the keyboard lost focus). All are fixed.
+
+
+### Release checks
+
+One command runs every check that should pass before a release, in the right order, and prints one verdict:
+
+```
+npm run release:checks
+npm run release:checks -- --model qwen-coder-7b
+npm run release:checks -- --eval embedded:qwen-coder-3b
+```
+
+The default run builds the app, runs the unit and integration tests, checks that each fixed security finding still has its code and test, and runs the interface smoothness check and the accessibility check in the real app. It takes about 3 minutes. `--model` adds the real-window check with a real local model. `--eval` adds the real-model tasks. `--skip-build` skips the build. `--verbose` shows the full output of every step. The command switches the database module between its Node build and its Electron build for you, and always switches it back to the Node build at the end, also after a failure or when you press Ctrl+C. The exit code is 0 when every check passed, 1 when a check failed, and 2 when a step could not run, for example because there is no screen or a model is not downloaded. Pass `--allow-skip` if you accept that. Before the first run, install the two tools the app checks use: `npm install --no-save playwright-core axe-core`.
+
 ## Contributing
 
 Development happens directly on short-lived branches, merged into `main`. This branch is protected, and it is always releasable: every merge cuts a release automatically. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, and for how CI is set up. If you find a security issue, see [SECURITY.md](SECURITY.md) instead of opening a public issue.

@@ -26,6 +26,8 @@
     "eval:real": "node scripts/real-model-eval.mjs",
     "check:ui": "node scripts/ui-smoothness-check.mjs",
     "check:window": "node scripts/real-window-check.mjs",
+    "check:a11y": "node scripts/accessibility-check.mjs",
+    "release:checks": "node scripts/release-checks.mjs",
     "check:security": "node scripts/security-regressions.mjs"
   },
   "build": {

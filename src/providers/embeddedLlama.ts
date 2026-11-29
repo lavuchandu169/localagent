@@ -280,6 +280,16 @@ export function isDownloadHttpFailure(err: unknown): err is { statusCode: number
   return typeof (err as any)?.statusCode === "number" && typeof (err as any)?.url === "string";
 }
 
+/**
+ * A failure of the network itself, with no HTTP status: the connection dropped, the name did not
+ * resolve, the request timed out. Seen live as 'Failed to fetch manifest for resolving URI "hf:…":
+ * TypeError: fetch failed' when the connection went away during a download.
+ */
+export function isDownloadNetworkFailure(err: unknown): boolean {
+  const text = [(err as any)?.message, (err as any)?.cause?.message, (err as any)?.code, (err as any)?.cause?.code].filter((x) => typeof x === "string").join(" ");
+  return /fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|socket hang up|network|terminated|UND_ERR/i.test(text);
+}
+
 /** A status that a new attempt can get past: an expired link (403), a timeout, a rate limit, a server error. Not 404: the model is not there. */
 function isRetryableDownloadStatus(status: number): boolean {
   return status === 403 || status === 408 || status === 429 || status >= 500;
@@ -292,13 +302,23 @@ function isRetryableDownloadStatus(status: number): boolean {
  * and continues from the part that is already on disk. The last
  * failure is given as a short message, without the long signed URL.
  */
-export async function downloadWithRetry<T>(download: () => Promise<T>, opts: { signal?: AbortSignal; attempts?: number } = {}): Promise<T> {
+export async function downloadWithRetry<T>(download: () => Promise<T>, opts: { signal?: AbortSignal; attempts?: number; delayMs?: number } = {}): Promise<T> {
   const attempts = opts.attempts ?? DOWNLOAD_ATTEMPTS;
+  const delayMs = opts.delayMs ?? 1500;
   for (let attempt = 1; ; attempt++) {
     try {
       return await download();
     } catch (err) {
-      if (opts.signal?.aborted || !isDownloadHttpFailure(err)) throw err;
+      if (opts.signal?.aborted) throw err;
+      if (!isDownloadHttpFailure(err) && isDownloadNetworkFailure(err)) {
+        // The connection failed, not the server: wait a moment, then try again.
+        if (attempt < attempts) {
+          if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
+          continue;
+        }
+        throw new Error("Could not reach the download server. Check your internet connection and try again. A model that is already on this computer needs no download.");
+      }
+      if (!isDownloadHttpFailure(err)) throw err;
       if (attempt < attempts && isRetryableDownloadStatus(err.statusCode)) continue;
       throw new Error(
         err.statusCode === 404
