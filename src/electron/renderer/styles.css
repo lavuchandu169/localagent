@@ -2749,3 +2749,9 @@ label .hint-text {
   min-width: 2em;
   text-align: right;
 }
+
+#start-error {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

@@ -3,6 +3,8 @@ import type { ChatMessage, ChatRequest, ChatResponse, HealthCheckResult, ModelIn
 import { EMBEDDED_MODELS, isEmbeddedModelId, type EmbeddedModelId } from "../models.js";
 import { formatTextAttachment } from "../attachmentFormat.js";
 import { AsyncEventQueue } from "./asyncEventQueue.js";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 /**
  * Builds a user turn's text — the task text plus, for each attachment,
@@ -424,6 +426,27 @@ export function maybeSamplePerf(
   };
 }
 
+/**
+ * The plain "Failed to load model" from the native backend says nothing about
+ * what to do next. Adds the cause, where the downloaded file lives (the app
+ * does NOT delete it after a failed load) and how to free the space or retry.
+ */
+export async function describeModelLoadFailure(err: unknown, modelPath: string): Promise<string> {
+  const cause = (err instanceof Error ? err.message : String(err)).trim() || "unknown error";
+  let size = "";
+  try {
+    size = ` (${(((await fs.stat(modelPath)).size) / 1024 ** 3).toFixed(1)} GB)`;
+  } catch {}
+  return (
+    `The model was downloaded but could not be loaded: ${cause}. ` +
+    `This usually means not enough free memory (RAM/VRAM) for this model, or an incomplete download. ` +
+    `Try a smaller model from the model list. ` +
+    `The downloaded file is kept on disk${size} at: ${modelPath}. ` +
+    `It is not deleted automatically: delete that file (folder: ${path.dirname(modelPath)}) to free the space, ` +
+    `or delete it and start the session again to download a fresh copy.`
+  );
+}
+
 export class EmbeddedLlamaProvider implements ModelProvider {
   id = "embedded-llama";
   contextWindowTokens = EMBEDDED_CONTEXT_SIZE;
@@ -489,7 +512,12 @@ export class EmbeddedLlamaProvider implements ModelProvider {
     // told otherwise — fitContext tells it the real cap this provider
     // applies a few lines below, so layer offloading isn't computed against
     // headroom for a context that will never actually be created.
-    const model = await llama.loadModel({ modelPath, gpuLayers: { fitContext: { contextSize: EMBEDDED_CONTEXT_SIZE } } });
+    let model: import("node-llama-cpp").LlamaModel;
+    try {
+      model = await llama.loadModel({ modelPath, gpuLayers: { fitContext: { contextSize: EMBEDDED_CONTEXT_SIZE } } });
+    } catch (err) {
+      throw new Error(await describeModelLoadFailure(err, modelPath));
+    }
     this.model = model;
     this.gpuStatus = describeGpuStatus(llama.gpu, model.gpuLayers);
     // contextSize defaults to "auto", which on a model with a large trained
@@ -499,7 +527,12 @@ export class EmbeddedLlamaProvider implements ModelProvider {
     // resulting memory pressure, not anything about prompt size. Coding-agent
     // turns don't need anywhere near that; capping it keeps the KV cache
     // proportional to what a few files plus conversation history actually need.
-    const context = await model.createContext({ contextSize: { max: EMBEDDED_CONTEXT_SIZE } });
+    let context: import("node-llama-cpp").LlamaContext;
+    try {
+      context = await model.createContext({ contextSize: { max: EMBEDDED_CONTEXT_SIZE } });
+    } catch (err) {
+      throw new Error(await describeModelLoadFailure(err, modelPath));
+    }
     this.context = context;
     const sequence = context.getSequence();
     this.sequence = sequence;
