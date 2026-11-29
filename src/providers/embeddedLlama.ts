@@ -4,6 +4,7 @@ import { EMBEDDED_MODELS, isEmbeddedModelId, type EmbeddedModelId } from "../mod
 import { formatTextAttachment } from "../attachmentFormat.js";
 import { AsyncEventQueue } from "./asyncEventQueue.js";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 /**
@@ -437,9 +438,11 @@ export async function describeModelLoadFailure(err: unknown, modelPath: string):
   try {
     size = ` (${(((await fs.stat(modelPath)).size) / 1024 ** 3).toFixed(1)} GB)`;
   } catch {}
+  const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
   return (
     `The model was downloaded but could not be loaded: ${cause}. ` +
     `This usually means not enough free memory (RAM/VRAM) for this model, or an incomplete download. ` +
+    `This computer has ${gb(os.totalmem())} GB RAM, ${gb(os.freemem())} GB free right now: close other apps or pick a smaller model. ` +
     `Try a smaller model from the model list. ` +
     `The downloaded file is kept on disk${size} at: ${modelPath}. ` +
     `It is not deleted automatically: delete that file (folder: ${path.dirname(modelPath)}) to free the space, ` +
