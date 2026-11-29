@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>localagent</title>
@@ -52,7 +52,7 @@
         </div>
       </aside>
 
-      <div id="app-main">
+      <main id="app-main">
         <header id="app-header">
           <div id="brand">
             <svg id="brand-mark" viewBox="0 0 100 100" aria-hidden="true">
@@ -60,7 +60,7 @@
               <path d="M44 24 L26 76" fill="none" stroke="#C15F3C" stroke-width="9" stroke-linecap="round" />
               <path d="M34 48 L62 76" fill="none" stroke="#C15F3C" stroke-width="9" stroke-linecap="round" />
             </svg>
-            <span id="brand-name">localagent</span>
+            <h1 id="brand-name">localagent</h1>
           </div>
           <div id="header-right">
             <div id="auth-control" hidden>
@@ -179,7 +179,7 @@
               </label>
               <div id="organization-goal-error" class="error-text" role="alert"></div>
 
-              <h3>Roster</h3>
+              <h3 aria-level="2">Roster</h3>
               <div id="organization-roles-error" class="error-text" role="alert"></div>
               <div id="organization-roles-list"></div>
               <div id="organization-roles-empty" class="hint-text">No roles yet.</div>
@@ -193,7 +193,7 @@
                 <button id="organization-role-add" type="button">+ Add role</button>
               </div>
 
-              <h3>Backlog</h3>
+              <h3 aria-level="2">Backlog</h3>
               <div id="organization-initiatives-error" class="error-text" role="alert"></div>
               <div id="organization-initiatives-list"></div>
               <div id="organization-initiatives-empty" class="hint-text">No initiatives yet.</div>
@@ -220,7 +220,7 @@
         <div id="settings-panel" hidden role="dialog" aria-modal="true" aria-label="Settings">
           <div class="modal-card">
             <button id="settings-close-x" class="modal-close-x" type="button" aria-label="Close">×</button>
-            <h3>Appearance</h3>
+            <h3 aria-level="2">Appearance</h3>
             <p>Pick the color theme.</p>
             <label>
               Theme
@@ -233,7 +233,7 @@
             </label>
 
             <div class="panel-section">
-              <h3>Updates</h3>
+              <h3 aria-level="2">Updates</h3>
               <div class="row">
                 <button id="settings-check-updates">Check for Updates</button>
                 <span id="settings-update-check-status" class="hint-text" role="status" aria-live="polite"></span>
@@ -241,13 +241,13 @@
             </div>
 
             <div class="panel-section">
-              <h3>Always-allowed commands</h3>
+              <h3 aria-level="2">Always-allowed commands</h3>
               <p id="command-rules-hint" class="hint-text" role="status" aria-live="polite"></p>
               <ul id="command-rules-list"></ul>
             </div>
 
             <div class="panel-section" hidden>
-              <h3>Google Sign-in</h3>
+              <h3 aria-level="2">Google Sign-in</h3>
               <p>Needs your own OAuth Client ID (and sometimes a Client Secret) from Google Cloud Console. Saved locally, used only to sign in.</p>
               <ol>
                 <li><a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> → create or select a project.</li>
@@ -272,7 +272,7 @@
             </div>
 
             <div class="panel-section">
-              <h3>GitHub</h3>
+              <h3 aria-level="2">GitHub</h3>
               <p>Connect an account so the agent can push commits and open pull requests on your behalf. Uses GitHub's device authorization flow: no password or token to paste.</p>
               <div class="hint-text">Official downloads already have this working — no setup needed. Building from source, or want your own OAuth App (your own branding, your own quota)? <a href="https://github.com/settings/applications/new" target="_blank" rel="noopener">github.com/settings/applications/new</a> → register a new OAuth App → enable "Device Flow" under its settings → copy the Client ID below.</div>
               <div id="github-client-id-env-override" class="hint-text" hidden>An environment variable (GITHUB_OAUTH_CLIENT_ID) is currently active and overrides this saved value.</div>
@@ -294,14 +294,14 @@
             </div>
 
             <div class="panel-section">
-              <h3>Downloaded Models</h3>
+              <h3 aria-level="2">Downloaded Models</h3>
               <p>Delete one to free up disk space; it re-downloads automatically the next time you pick it.</p>
               <ul id="downloaded-models-list"></ul>
               <div id="downloaded-models-empty" class="hint-text">No models downloaded yet.</div>
             </div>
 
             <div class="panel-section">
-              <h3>Anthropic</h3>
+              <h3 aria-level="2">Anthropic</h3>
               <p>API key — to use a Claude model (Model dropdown → Cloud), from <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. This is a separate, pay-as-you-go API key — not your claude.ai Pro/Max subscription, which can't be used from other apps. Saved locally, sent only to Anthropic.</p>
               <div id="anthropic-env-override" class="hint-text" hidden>An environment variable (ANTHROPIC_API_KEY) is currently active and overrides this saved value.</div>
               <label>
@@ -314,7 +314,7 @@
             </div>
 
             <div class="panel-section">
-              <h3>OpenAI</h3>
+              <h3 aria-level="2">OpenAI</h3>
               <p>API key — to use a GPT model (Model dropdown → Cloud), from <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com</a>. Saved locally, sent only to OpenAI.</p>
               <div id="openai-env-override" class="hint-text" hidden>An environment variable (OPENAI_API_KEY) is currently active and overrides this saved value.</div>
               <label>
@@ -327,7 +327,7 @@
             </div>
 
             <div class="panel-section">
-              <h3>Gemini</h3>
+              <h3 aria-level="2">Gemini</h3>
               <p>API key — to use a Gemini model (Model dropdown → Cloud), from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com</a>. Gemini's free tier needs no payment method. Saved locally, sent only to Google.</p>
               <div id="gemini-env-override" class="hint-text" hidden>An environment variable (GEMINI_API_KEY) is currently active and overrides this saved value.</div>
               <label>
@@ -352,7 +352,7 @@
             <div id="freellmapi-panel-loading" class="hint-text">Loading providers…</div>
             <div id="freellmapi-provider-list"></div>
             <div class="panel-section">
-              <h3>Import / Export</h3>
+              <h3 aria-level="2">Import / Export</h3>
               <div class="row">
                 <button id="freellmapi-import-btn" type="button">Import from file…</button>
                 <button id="freellmapi-export-json-btn" type="button">Export (JSON)</button>
@@ -361,7 +361,7 @@
               <div id="freellmapi-import-preview" hidden></div>
             </div>
             <div class="panel-section">
-              <h3>Custom OpenAI-compatible provider</h3>
+              <h3 aria-level="2">Custom OpenAI-compatible provider</h3>
               <div class="row">
                 <input id="freellmapi-custom-base-url" type="text" aria-label="Base URL" placeholder="http://localhost:1234/v1" />
                 <input id="freellmapi-custom-api-key" type="password" aria-label="API key (optional)" placeholder="API key (optional)" />
@@ -388,7 +388,7 @@
             <div id="freellmapi-fallback-error" class="error-text" hidden role="alert"></div>
             <div id="freellmapi-fallback-loading" class="hint-text">Loading routing settings…</div>
             <div class="panel-section">
-              <h3>Routing strategy</h3>
+              <h3 aria-level="2">Routing strategy</h3>
               <div class="row">
                 <label>
                   Strategy
@@ -431,7 +431,7 @@
               <button id="freellmapi-fallback-save-routing" type="button">Save routing settings</button>
             </div>
             <div class="panel-section">
-              <h3>Model priority</h3>
+              <h3 aria-level="2">Model priority</h3>
               <div id="freellmapi-fallback-model-priority-hint" class="hint-text" hidden></div>
               <div class="row">
                 <button id="freellmapi-fallback-sort-intelligence" type="button">Sort by intelligence</button>
@@ -560,7 +560,7 @@
             <button id="revert-checkpoint" type="button" hidden title="Restores the workspace to how it was right before this task's first edit or command — including removing any file the task created since.">Revert this task</button>
           </div>
         </section>
-      </div>
+      </main>
     </div>
 
     <script type="module" src="./renderer.js"></script>

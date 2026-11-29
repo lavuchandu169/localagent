@@ -2419,8 +2419,13 @@ function renderTabStrip(): void {
   tabStripList.innerHTML = "";
   for (const tabId of tabRegistry.order) {
     const tab = tabRegistry.tabs.get(tabId)!;
+    // The wrapper holds two sibling controls: the tab and its close button. A button nested inside a
+    // tab is not allowed (a screen reader cannot reach both), so the wrapper has no role of its own.
+    const wrapper = document.createElement("div");
+    wrapper.className = "tab-strip-item" + (tabId === tabRegistry.activeTabId ? " active" : "");
+    wrapper.setAttribute("role", "presentation");
     const item = document.createElement("div");
-    item.className = "tab-strip-item" + (tabId === tabRegistry.activeTabId ? " active" : "");
+    item.className = "tab-strip-item-tab";
     item.setAttribute("role", "tab");
     item.tabIndex = 0;
     item.setAttribute("aria-selected", tabId === tabRegistry.activeTabId ? "true" : "false");
@@ -2440,9 +2445,13 @@ function renderTabStrip(): void {
     close.type = "button";
     close.className = "tab-strip-item-close";
     close.textContent = "×";
-    close.setAttribute("aria-label", `Close ${tab.title ?? "New session"}`);
-    close.addEventListener("click", (e) => {
-      e.stopPropagation();
+    // The mouse target for closing. A tab list may hold only tabs, so keyboard and screen reader users
+    // close a tab with the Delete key on the tab itself (see aria-keyshortcuts below).
+    close.setAttribute("aria-hidden", "true");
+    close.tabIndex = -1;
+    item.setAttribute("aria-keyshortcuts", "Delete");
+    item.setAttribute("aria-label", `${tab.title ?? "New session"}. Press Delete to close.`);
+    const closeThisTab = (viaKeyboard = false): void => {
       closeTab(tabRegistry, tabId);
       renderTabStrip();
       // Closing a tab always frees a slot, so any "cap reached" message from
@@ -2469,23 +2478,28 @@ function renderTabStrip(): void {
       // (.active) — repaint those markers now rather than leaving them
       // stale until some unrelated refresh happens to fire.
       void refreshSessionList(sessionSearchInput.value.trim());
+      // Closing with the keyboard must not drop focus: put it on the tab that is now open.
+      if (viaKeyboard) tabStripList.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    };
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeThisTab();
     });
-    item.appendChild(close);
+    wrapper.appendChild(item);
+    wrapper.appendChild(close);
 
     item.addEventListener("click", () => switchToTab(tabId));
     item.addEventListener("keydown", (e) => {
-      // Only react when the tab itself is focused — this listener also
-      // sees a keydown that bubbles up from the nested close button
-      // (e.target === close), which already handles its own Enter/Space
-      // activation natively; acting on it here too would both switch to
-      // the tab AND close it from a single keypress.
       if (e.target !== item) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         switchToTab(tabId);
+      } else if (e.key === "Delete") {
+        e.preventDefault();
+        closeThisTab(true);
       }
     });
-    tabStripList.appendChild(item);
+    tabStripList.appendChild(wrapper);
   }
   tabStripNew.disabled = tabRegistry.order.length >= MAX_OPEN_TABS;
 }
