@@ -1,5 +1,5 @@
 // src/test/embeddedLlama.test.ts
-import { EmbeddedLlamaProvider, describeGpuStatus, downloadWithRetry, DOWNLOAD_ATTEMPTS, fromLlamaResult, maybeSamplePerf, type PerfSamplerState } from "../../providers/embeddedLlama.js";
+import { EmbeddedLlamaProvider, describeGpuStatus, downloadWithRetry, isDownloadNetworkFailure, DOWNLOAD_ATTEMPTS, fromLlamaResult, maybeSamplePerf, type PerfSamplerState } from "../../providers/embeddedLlama.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -389,6 +389,32 @@ console.log("\nA tool call written as text after a code block (seen with a real 
   const outside = [`${fence}js`, "let a = 1;", fence, '{"name": "read_file", "arguments": {"path": "c.js"}}'].join("\n");
   const afterBlock = fromLlamaResult({ response: outside } as any);
   check("a call written outside the code blocks is also recovered", afterBlock.turn.type === "tool_calls" && afterBlock.turn.toolCalls[0]?.arguments.path === "c.js");
+}
+
+console.log("\ndownload network failures (the connection dropped during a download, seen live):");
+{
+  const fetchFailed = Object.assign(new Error('Failed to fetch manifest for resolving URI "hf:Qwen/x:Q4_K_M": TypeError: fetch failed'), {});
+  check("fetch failed is a network failure", isDownloadNetworkFailure(fetchFailed));
+  check("a reset connection is a network failure", isDownloadNetworkFailure(Object.assign(new Error("x"), { cause: { code: "ECONNRESET" } })));
+  check("a name that does not resolve is a network failure", isDownloadNetworkFailure(Object.assign(new Error("getaddrinfo ENOTFOUND huggingface.co"), {})));
+  check("a disk or logic error is not a network failure", !isDownloadNetworkFailure(new Error("ENOSPC: no space left on device")) && !isDownloadNetworkFailure(new Error("bad gguf")));
+  let calls = 0;
+  const flaky = async () => { calls++; if (calls < 3) throw fetchFailed; return "model.gguf"; };
+  check("a dropped connection is tried again and the download finishes", (await downloadWithRetry(flaky, { delayMs: 0 })) === "model.gguf" && calls === 3);
+  let calls2 = 0;
+  const down = async () => { calls2++; throw fetchFailed; };
+  let message = "";
+  await downloadWithRetry(down, { delayMs: 0 }).catch((e) => (message = e.message));
+  check("it stops after the allowed attempts", calls2 === DOWNLOAD_ATTEMPTS);
+  check("the message is plain: no URI, no TypeError", /Check your internet connection/.test(message) && !/hf:|TypeError|manifest/.test(message));
+  const ac = new AbortController();
+  let calls3 = 0;
+  const aborted = async () => { calls3++; ac.abort(); throw fetchFailed; };
+  await downloadWithRetry(aborted, { delayMs: 0, signal: ac.signal }).catch(() => {});
+  check("a cancel is not retried", calls3 === 1);
+  let calls4 = 0;
+  await downloadWithRetry(async () => { calls4++; throw new Error("bad gguf"); }, { delayMs: 0 }).catch(() => {});
+  check("an error that is not the network is not retried", calls4 === 1);
 }
 
 console.log("\ndownloadWithRetry (a signed link expired at 94% of a 4 GB file, seen live):");
