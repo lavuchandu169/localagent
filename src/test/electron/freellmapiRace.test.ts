@@ -5,6 +5,7 @@
 // single connection, so the attacker may never create one.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { startFreellmapiServer, stopFreellmapiServer, ensureFreellmapiSessionToken } from "../../electron/freellmapiHost.js";
@@ -39,11 +40,26 @@ console.log(JSON.stringify(tally));
 const bundle = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", "..", "freellmapi", "server.mjs");
 check("the bundled server is built (run npm run build first)", fs.existsSync(bundle));
 
+/** A port that is free right now: asks the system for one instead of guessing, so a busy port on a CI machine cannot move the server to another one. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as net.AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
 const TRIALS = 3;
+const MAX_PORT_RETRIES = 4; // the server moves to another port when its own is taken in the instant after we looked
 let attackerRequests = 0;
 for (let trial = 1; trial <= TRIALS; trial++) {
+ for (let attempt = 1; attempt <= MAX_PORT_RETRIES; attempt++) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "la-race-test-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
+  let portWasTaken = false;
   const attacker = spawn(process.execPath, ["--input-type=module", "-e", ATTACKER, String(port), "2500"], { stdio: ["ignore", "pipe", "inherit"] });
   let out = "";
   attacker.stdout.on("data", (d) => (out += d));
@@ -51,6 +67,10 @@ for (let trial = 1; trial <= TRIALS; trial++) {
   try {
     const started = await startFreellmapiServer({ userDataDir: userData, preferredPort: port });
     await new Promise((r) => attacker.on("close", r));
+    if (started.port !== port && attempt < MAX_PORT_RETRIES) {
+      portWasTaken = true; // someone else took the port first: the attacker aimed at the wrong place, so this trial says nothing. Try again.
+      continue;
+    }
     const tally = JSON.parse(out.trim().split("\n").pop() ?? "{}");
     attackerRequests += (tally.answered ?? 0) + (tally.refused ?? 0);
     check(`trial ${trial}: the server used the port the attacker was aiming at`, started.port === port);
@@ -68,6 +88,8 @@ for (let trial = 1; trial <= TRIALS; trial++) {
     await stopFreellmapiServer().catch(() => {});
     fs.rmSync(userData, { recursive: true, force: true });
   }
+  if (!portWasTaken) break;
+ }
 }
 check("the attacker really tried (thousands of requests across the trials)", attackerRequests > 1000);
 
