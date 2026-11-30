@@ -888,8 +888,9 @@ summary:focus-visible {
 }
 .freellmapi-provider-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px 16px;
   padding: 10px 0;
   border-bottom: 1px solid var(--border);
 }
@@ -899,10 +900,19 @@ summary:focus-visible {
 .freellmapi-provider-name {
   color: var(--text);
   font-weight: 500;
+  flex: 0 0 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .freellmapi-provider-status {
   color: var(--text-dim);
   font-size: 0.85em;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.freellmapi-provider-row > a {
+  flex: 0 0 80px;
+  white-space: nowrap;
 }
 .freellmapi-provider-status.configured {
   color: var(--success);
@@ -910,10 +920,18 @@ summary:focus-visible {
 .freellmapi-provider-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  flex: 0 0 280px;
+  margin-left: auto;
+}
+.freellmapi-provider-controls input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .freellmapi-revealed-key {
   display: block;
+  flex: 1 0 100%;
   margin-top: 6px;
   padding: 4px 8px;
   background: var(--bg-raised);

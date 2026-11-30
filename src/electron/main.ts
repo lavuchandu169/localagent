@@ -1,5 +1,5 @@
 import { registerProtectedConfigRoot } from "../protected.js";
-import { app, BrowserWindow, ipcMain, dialog, shell, crashReporter, session } from "electron";
+import { app, BrowserWindow, ipcMain, dialog, shell, crashReporter, session, nativeImage } from "electron";
 // electron-updater is CommonJS; Node's ESM/CJS interop fails to statically
 // detect `autoUpdater` as a named export from it (confirmed live — a plain
 // `import { autoUpdater } from "electron-updater"` throws
@@ -107,12 +107,18 @@ process.on("unhandledRejection", (reason) => {
 // already-set environment variable always wins over the file.
 loadEnvFile(process.cwd());
 
+// Windows groups taskbar buttons (and resolves their icon) by AppUserModelID;
+// without one matching the installer's appId the taskbar button can show a
+// blank/generic icon. Must be set before any window is created.
+if (process.platform === "win32") app.setAppUserModelId("com.chandulavu.localagent");
+
 function createWindow(): BrowserWindow {
+  const appIcon = nativeImage.createFromPath(path.join(__dirname, "renderer", "icon-512.png"));
   const win = new BrowserWindow({
     width: 1000,
     height: 720,
     backgroundColor: "#14181c",
-    icon: path.join(__dirname, "renderer", "icon-512.png"),
+    icon: appIcon.isEmpty() ? undefined : appIcon,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -135,6 +141,10 @@ function createWindow(): BrowserWindow {
   win.webContents.on("will-navigate", (event) => {
     event.preventDefault();
   });
+  if (process.platform === "win32" && !appIcon.isEmpty()) {
+    // Re-applied once the window exists: some Windows shells ignore the constructor icon for the taskbar button.
+    win.once("ready-to-show", () => win.setIcon(appIcon));
+  }
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
   return win;
 }
