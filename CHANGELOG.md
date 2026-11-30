@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.200 — 2026-11-30
+
+- Update Electron to 44.11.6 (8 advisories) and run the build, tests and a real app launch on Windows in CI
+
 ## v0.1.0-beta.199 — 2026-11-30
 
 - Fold only ASCII letters in the Windows case-insensitive path check
