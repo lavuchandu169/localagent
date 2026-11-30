@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.202 — 2026-11-30
+
+- Make the setup-race test pick a free port instead of guessing one
+
 ## v0.1.0-beta.201 — 2026-11-30
 
 - Close the FreeLLMAPI setup-race finding: prove it is fixed upstream and keep it fixed
