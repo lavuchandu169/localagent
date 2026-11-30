@@ -196,5 +196,29 @@ if (process.platform !== "win32") {
   await fs.rm(repo, { recursive: true, force: true });
 }
 
+console.log("\nrevertToCheckpoint with core.autocrlf=true (the Windows default): files come back byte for byte:");
+{
+  const repo = await makeRepo();
+  await git(repo, ["config", "core.autocrlf", "true"]);
+  const lf = Buffer.from("one\ntwo\n");
+  const crlf = Buffer.from("one\r\ntwo\r\n");
+  await fs.writeFile(path.join(repo, "lf.txt"), lf);
+  await fs.writeFile(path.join(repo, "crlf.txt"), crlf);
+  await git(repo, ["add", "-A"]);
+  await git(repo, ["commit", "-q", "-m", "init"]);
+  const untracked = Buffer.from("keep\nme\n");
+  await fs.writeFile(path.join(repo, "untracked.txt"), untracked);
+  const checkpoint = await createCheckpoint(repo);
+  check("a checkpoint is made", checkpoint !== null);
+  await fs.writeFile(path.join(repo, "lf.txt"), "changed by the task\n");
+  await fs.rm(path.join(repo, "crlf.txt"));
+  await fs.rm(path.join(repo, "untracked.txt"));
+  await revertToCheckpoint(repo, checkpoint!);
+  check("a file with LF endings comes back with LF endings", (await fs.readFile(path.join(repo, "lf.txt"))).equals(lf));
+  check("a file with CRLF endings comes back with CRLF endings", (await fs.readFile(path.join(repo, "crlf.txt"))).equals(crlf));
+  check("an untracked file comes back byte for byte", (await fs.readFile(path.join(repo, "untracked.txt"))).equals(untracked));
+  await fs.rm(repo, { recursive: true, force: true });
+}
+
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

@@ -6,8 +6,15 @@ import path from "node:path";
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * Git rewrites line endings when core.autocrlf is on, which it is by default on Windows. A checkpoint
+ * must give a file back byte for byte, so these calls switch the conversion off: otherwise a file that
+ * had LF endings comes back with CRLF (found by running the tests on Windows).
+ */
+const NO_LINE_ENDING_CONVERSION = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
+
 async function runGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
-  const { stdout } = await execFileAsync("git", args, { cwd, env });
+  const { stdout } = await execFileAsync("git", [...NO_LINE_ENDING_CONVERSION, ...args], { cwd, env });
   return stdout;
 }
 

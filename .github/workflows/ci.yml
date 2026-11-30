@@ -67,12 +67,16 @@ jobs:
       - run: npm run build
       - run: npm test
       - name: Install the tool that drives the app
+        if: ${{ !cancelled() }}
         run: npm install --no-save playwright-core
       - name: Make sure the Electron binary is in place
+        if: ${{ !cancelled() }}
         # npm install --no-save can remove the downloaded binary; this puts it back from the cache.
         run: node node_modules/electron/install.js
       - name: Prepare the database module for Electron
+        if: ${{ !cancelled() }}
         run: npm run rebuild:native
       - name: Start the real app and check it comes up
+        if: ${{ !cancelled() }}
         run: npm run check:smoke
 

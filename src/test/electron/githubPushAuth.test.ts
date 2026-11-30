@@ -252,7 +252,7 @@ await withTempGitRepo("https://github.com/owner/repo.git", async (repoPath, home
   const cOverrides = cOverridesFrom(argv);
 
   const answer = await credentialFillFor(homeDir, repoPath, cOverrides, "github.com", "gho_newtoken");
-  check("our token wins, not the pre-existing helper's OLDPASS (the helper-list reset works)", answer === "gho_newtoken");
+  check("our token wins, not the pre-existing helper's OLDPASS (the helper-list reset works)", answer === "gho_newtoken" || (console.error(`    answer was: ${JSON.stringify(answer)}`), false));
 
   const logExistsAfterFill = await fs
     .access(logPath)

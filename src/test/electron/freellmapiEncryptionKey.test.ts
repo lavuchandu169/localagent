@@ -29,7 +29,8 @@ async function main() {
     check("a second call returns the SAME persisted key, not a fresh one", key2 === key1);
 
     const stat = await fs.stat(keyFile);
-    check("the key file is written with 0600 permissions", (stat.mode & 0o777) === 0o600);
+    // Windows has no POSIX permission bits: the file is protected by the user profile's own access list there.
+    check("the key file is written with 0600 permissions", process.platform === "win32" || (stat.mode & 0o777) === 0o600);
 
     const raw = await fs.readFile(keyFile, "utf-8");
     check("with no storageCrypto, the file is plain hex (not encrypted)", raw.trim() === key1);
