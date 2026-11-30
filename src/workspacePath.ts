@@ -72,7 +72,10 @@ export async function resolveWithinWorkspace(workspaceRoot: string, relPath: str
  * appending another one rejected everything under it.
  */
 export function isWithin(candidate: string, root: string, caseInsensitive: boolean = process.platform === "win32"): boolean {
-  const fold = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
+  // Only the letters A to Z are folded. JavaScript's toLowerCase also folds letters that NTFS keeps apart
+  // (the Kelvin sign U+212A becomes "k"), so two different folders could compare as the same one. A path that
+  // differs only in the case of a non-ASCII letter is refused instead: it fails closed.
+  const fold = (p: string) => (caseInsensitive ? p.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32)) : p);
   const c = fold(candidate);
   const r = fold(root);
   return c === r || c.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
