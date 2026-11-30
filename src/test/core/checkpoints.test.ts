@@ -187,7 +187,9 @@ if (process.platform !== "win32") {
   } catch {
     threw = true;
   } finally {
-    process.env.TMPDIR = realTmpdir;
+    // Put TMPDIR back the way it was. Assigning undefined would store the text "undefined".
+    if (realTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = realTmpdir;
     await fs.chmod(unwritableTmp, 0o700);
     await fs.rm(unwritableTmp, { recursive: true, force: true });
   }

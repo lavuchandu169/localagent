@@ -1,5 +1,5 @@
 import { promises as fs } from "node:fs";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import type { ToolCall, ToolResult } from "./types.js";
 
 /**
@@ -107,6 +107,10 @@ function runHook(hook: Hook, payload: Record<string, unknown>, workspaceRoot: st
       try {
         // The shell is its own process group on POSIX, so this reaches what it started too.
         if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
+        // On Windows, child.kill ends only cmd.exe and leaves what it started running (found when the
+        // tests ran on Windows: a timed-out hook kept the folder locked). taskkill /t ends the whole tree,
+        // as run_command does.
+        else if (process.platform === "win32" && child.pid) execFile("taskkill", ["/pid", String(child.pid), "/t", "/f"], () => {});
         else child.kill("SIGKILL");
       } catch {
         // already gone

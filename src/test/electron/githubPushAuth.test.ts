@@ -238,8 +238,8 @@ await withTempGitRepo("https://github.com/owner/repo.git", async (repoPath, home
   // setup — answers with a known OLD credential and logs every invocation
   // (verb + stdin) so the test can prove whether it was ever consulted or
   // written to.
-  const logPath = path.join(homeDir, "fake-helper.log");
-  const helperScriptPath = path.join(homeDir, "fake-helper.sh");
+  const logPath = path.join(homeDir, "fake-helper.log").split(path.sep).join("/");
+  const helperScriptPath = path.join(homeDir, "fake-helper.sh").split(path.sep).join("/"); // "/" also on Windows: a backslash is an escape in a git config value
   await fs.writeFile(
     helperScriptPath,
     `#!/bin/sh\necho "$1 $(cat)" >> "${logPath}"\nif [ "$1" = "get" ]; then\n  echo "username=olduser"\n  echo "password=OLDPASS"\nfi\n`,
@@ -332,7 +332,7 @@ await withTempGitRepo("https://github.com/owner/repo.git", async (repoPath, home
   // osxkeychain, `gh auth setup-git`, or the CLI entry point which never
   // has a connected account at all) must keep working exactly as before —
   // never blocked, never silently overridden.
-  const helperScriptPath = path.join(homeDir, "existing-helper.sh");
+  const helperScriptPath = path.join(homeDir, "existing-helper.sh").split(path.sep).join("/"); // "/" also on Windows: a backslash is an escape in a git config value
   await fs.writeFile(helperScriptPath, `#!/bin/sh\ncat > /dev/null\nif [ "$1" = "get" ]; then\n  echo "username=existinguser"\n  echo "password=EXISTINGPASS"\nfi\n`, {
     mode: 0o755,
   });
