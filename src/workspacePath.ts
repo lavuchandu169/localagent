@@ -64,8 +64,18 @@ export async function resolveWithinWorkspace(workspaceRoot: string, relPath: str
   return { ok: true, abs: real };
 }
 
-function isWithin(candidate: string, root: string): boolean {
-  return candidate === root || candidate.startsWith(root + path.sep);
+/**
+ * Windows paths are case-insensitive, and realpath can
+ * return a different case than the one the user picked ("c:\\Users" vs
+ * "C:\\Users"), which made a perfectly valid file look like it escaped the
+ * workspace. Case is deliberately NOT folded on macOS: a volume can be case-sensitive there, where "Proj" and "proj" are different folders and folding would let a symlink escape the workspace. A drive root such as "C:\\" already ends with a separator, so
+ * appending another one rejected everything under it.
+ */
+export function isWithin(candidate: string, root: string, caseInsensitive: boolean = process.platform === "win32"): boolean {
+  const fold = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
+  const c = fold(candidate);
+  const r = fold(root);
+  return c === r || c.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
 }
 
 /**
