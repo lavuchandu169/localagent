@@ -227,7 +227,8 @@ await withTempFile(async (filePath) => {
   check("round-trips the saved identity", after?.login === "octocat" && after?.accessToken === "gho_abc");
 
   const stat = await fs.stat(filePath);
-  check("file is written with 0600 permissions", (stat.mode & 0o777) === 0o600);
+  // Windows has no POSIX permission bits: the file is protected by the user profile's own access list there.
+  check("file is written with 0600 permissions", process.platform === "win32" || (stat.mode & 0o777) === 0o600);
 
   await clearStoredGithubIdentity(filePath);
   const afterClear = await loadStoredGithubIdentity(filePath);

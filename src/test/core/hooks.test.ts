@@ -232,7 +232,8 @@ try {
     check("a hook on run_command also blocks the automatic test run", guarded.testsRan === false && guarded.events.some((e) => e.type === "status" && e.message.includes("no commands")));
   }
 } finally {
-  await fs.rm(dir, { recursive: true, force: true });
+  // A process that just exited can still hold the folder for a moment on Windows (EBUSY): retry.
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);

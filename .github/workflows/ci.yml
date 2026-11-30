@@ -46,3 +46,37 @@ jobs:
       - name: Dependency vulnerability scan (non-blocking)
         run: npm audit --audit-level=high
         continue-on-error: true
+
+  # The only job that runs on Windows before a release. Until now nothing opened the app on Windows
+  # until the release build itself, so a Windows-only failure (an Electron update, a path rule, the
+  # taskbar icon code) was found when shipping. This job builds, runs the tests, and starts the real
+  # app and checks that its window comes up. It is a separate job: the macOS and Linux gate above
+  # stays fast, and this one can be made a required check once it has proved stable.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Install the tool that drives the app
+        if: ${{ !cancelled() }}
+        run: npm install --no-save playwright-core
+      - name: Make sure the Electron binary is in place
+        if: ${{ !cancelled() }}
+        # npm install --no-save can remove the downloaded binary; this puts it back from the cache.
+        run: node node_modules/electron/install.js
+      - name: Prepare the database module for Electron
+        if: ${{ !cancelled() }}
+        run: npm run rebuild:native
+      - name: Start the real app and check it comes up
+        if: ${{ !cancelled() }}
+        run: npm run check:smoke
+

@@ -30,7 +30,8 @@ async function walk(dir: string, root: string, depth: number, maxDepth: number, 
     if (IGNORE.has(e.name)) continue;
     if (out.length >= MAX_ENTRIES) return true;
     const abs = path.join(dir, e.name);
-    const rel = path.relative(root, abs);
+    // Always "/" in what the model sees, on every platform, like grep and find_files.
+    const rel = path.relative(root, abs).split(path.sep).join("/");
     out.push(e.isDirectory() ? `${rel}/` : rel);
     if (e.isDirectory()) {
       const childHitCap = await walk(abs, root, depth + 1, maxDepth, out);
