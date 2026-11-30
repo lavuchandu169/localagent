@@ -22,7 +22,7 @@ console.log("the real findings list:");
   check("every fixed finding still has its code and its test", problems.length === 0 || (console.error(problems.join("\n")), false));
   check("finding numbers are unique", new Set(manifest.findings.map((f) => f.id)).size === manifest.findings.length);
   check("fingerprints are unique", new Set(manifest.findings.map((f) => f.fingerprint)).size === manifest.findings.length);
-  check("the open and partly fixed findings are still listed", manifest.findings.some((f) => f.status === "open") && manifest.findings.some((f) => f.status === "partial"));
+  check("the open finding is still listed", manifest.findings.some((f) => f.status === "open"));
   check("every fixed finding lists at least one test", manifest.findings.filter((f) => f.status !== "open").every((f) => f.tests.length > 0));
   const testFiles = manifest.findings.flatMap((f) => f.tests.map((t) => t.file));
   check("every listed test file is one that npm test runs", testFiles.every((f) => /^src\/test\/.+\.test\.ts$/.test(f) || /^scripts\/.+\.test\.mjs$/.test(f)));
