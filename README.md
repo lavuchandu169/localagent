@@ -505,6 +505,10 @@ npm rebuild better-sqlite3
 `npm run rebuild:native` prepares the database module for Electron. After the check, run `npm rebuild better-sqlite3` to prepare it for Node again, or `npm test` fails. The first run of this check found 7 failing rules and two keyboard problems (dialogs did not hold focus, and closing a tab with the keyboard lost focus). All are fixed.
 
 
+### App launch check
+
+`npm run check:smoke` starts the built desktop app and checks that it comes up: the window opens, the preload bridge is there, the page has no access to Node, the content security policy blocks an inline script, and nothing throws while the page loads. It takes about 15 seconds and works on macOS, Windows and Linux (Linux needs a display). It needs the same one-time setup as the other app checks: `npm install --no-save playwright-core`, then `npm run rebuild:native`. CI runs it on Windows in a separate `windows` job, together with the build and the test suite, so a Windows-only failure shows up on the pull request and not in the release build.
+
 ### Release checks
 
 One command runs every check that should pass before a release, in the right order, and prints one verdict:
