@@ -427,26 +427,55 @@ export function maybeSamplePerf(
   };
 }
 
+export const MODEL_LOAD_FAILED_TEXT = "The model was downloaded but could not be loaded";
+
+const MEMORY_ERROR = /memory|vram|alloc|\boom\b/i;
+const GPU_ERROR = /vulkan|cuda|metal|\bgpu\b|device/i;
+const BARE_LOAD_ERROR = /^failed to load model\.?$/i;
+
+/** True when the file starts with the GGUF magic, i.e. it is at least not an obviously corrupt or truncated download. */
+async function looksLikeGguf(modelPath: string): Promise<boolean> {
+  try {
+    const handle = await fs.open(modelPath, "r");
+    try {
+      const buf = Buffer.alloc(4);
+      const { bytesRead } = await handle.read(buf, 0, 4, 0);
+      return bytesRead === 4 && buf.toString("latin1") === "GGUF";
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A CPU retry only helps a memory or GPU-backend problem. A corrupt or
+ * unreadable file fails the same way on the CPU, after a slow start-up, so it
+ * is shown at once. The native backend's own bare "Failed to load model" is
+ * what a GPU/VRAM failure reports, so it counts when the file itself looks fine.
+ */
+export async function shouldRetryOnCpu(err: unknown, modelPath: string): Promise<boolean> {
+  const text = (err instanceof Error ? err.message : String(err)).trim();
+  if (!(await looksLikeGguf(modelPath))) return false;
+  return MEMORY_ERROR.test(text) || GPU_ERROR.test(text) || BARE_LOAD_ERROR.test(text);
+}
+
 /**
  * The plain "Failed to load model" from the native backend says nothing about
- * what to do next. Adds the cause, where the downloaded file lives (the app
- * does NOT delete it after a failed load) and how to free the space or retry.
+ * what to do next. Adds the cause, only blames memory when the error points at
+ * it, and says where the file is kept (the app does not delete it) and where
+ * to delete it.
  */
 export async function describeModelLoadFailure(err: unknown, modelPath: string): Promise<string> {
-  const cause = (err instanceof Error ? err.message : String(err)).trim() || "unknown error";
-  let size = "";
-  try {
-    size = ` (${(((await fs.stat(modelPath)).size) / 1024 ** 3).toFixed(1)} GB)`;
-  } catch {}
-  const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
+  const cause = (err instanceof Error ? err.message : String(err)).trim().replace(/\.+$/, "") || "unknown error";
+  const memory = MEMORY_ERROR.test(cause)
+    ? ` This computer has ${(os.totalmem() / 1024 ** 3).toFixed(0)} GB of RAM: try a smaller model.`
+    : "";
   return (
-    `The model was downloaded but could not be loaded: ${cause}. ` +
-    `This usually means not enough free memory (RAM/VRAM) for this model, or an incomplete download. ` +
-    `This computer has ${gb(os.totalmem())} GB RAM, ${gb(os.freemem())} GB free right now: close other apps or pick a smaller model. ` +
-    `Try a smaller model from the model list. ` +
-    `The downloaded file is kept on disk${size} at: ${modelPath}. ` +
-    `It is not deleted automatically: delete that file (folder: ${path.dirname(modelPath)}) to free the space, ` +
-    `or delete it and start the session again to download a fresh copy.`
+    `${MODEL_LOAD_FAILED_TEXT}: ${cause}.${memory} ` +
+    `The file stays on disk at ${modelPath}; it is not deleted automatically. ` +
+    `You can remove it in Settings \u2192 Downloaded models.`
   );
 }
 
@@ -516,24 +545,26 @@ export class EmbeddedLlamaProvider implements ModelProvider {
     // applies a few lines below, so layer offloading isn't computed against
     // headroom for a context that will never actually be created.
     let model: import("node-llama-cpp").LlamaModel;
+    let cpuFallback = false;
     try {
       model = await llama.loadModel({ modelPath, gpuLayers: { fitContext: { contextSize: EMBEDDED_CONTEXT_SIZE } } });
     } catch (err) {
       console.error("[embedded-llama] loadModel failed:", err);
-      if (!llama.gpu) throw new Error(await describeModelLoadFailure(err, modelPath));
+      if (!llama.gpu || !(await shouldRetryOnCpu(err, modelPath))) throw new Error(await describeModelLoadFailure(err, modelPath));
       // A GPU backend (Vulkan/CUDA) that can't take this model — often a driver or VRAM problem on Windows — fails with the same generic "Failed to load model". Retry on the CPU before giving up.
       try {
         await llama.dispose();
         llama = await getLlama({ gpu: false });
         this.llama = llama;
         model = await llama.loadModel({ modelPath });
+        cpuFallback = true;
       } catch (cpuErr) {
         console.error("[embedded-llama] CPU retry failed:", cpuErr);
         throw new Error(await describeModelLoadFailure(cpuErr, modelPath));
       }
     }
     this.model = model;
-    this.gpuStatus = describeGpuStatus(llama.gpu, model.gpuLayers);
+    this.gpuStatus = cpuFallback ? "Embedded model ready — loaded on the CPU after the GPU failed: slower than usual" : describeGpuStatus(llama.gpu, model.gpuLayers);
     // contextSize defaults to "auto", which on a model with a large trained
     // context (e.g. this 7B model's 128K) can allocate a KV cache sized for
     // that whole window regardless of how much is actually used — measured

@@ -21,6 +21,7 @@ import { loadOrganization, saveOrganization, type Organization } from "../organi
 import { runOrganizationInitiative } from "./organizationSession.js";
 import type { AttachedImage, AttachedText, PermissionMode } from "../types.js";
 import { checkCachedModels, deleteModel } from "./modelCache.js";
+import { MODEL_LOAD_FAILED_TEXT } from "../providers/embeddedLlama.js";
 import { searchHuggingFaceGgufModels } from "./modelSearch.js";
 import { isEmbeddedModelId } from "../models.js";
 import { detectHardware, recommendModel } from "./hardwareInfo.js";
@@ -493,7 +494,7 @@ app.whenReady().then(async () => {
       const text = err instanceof Error ? err.message : String(err);
       if (text.startsWith("Could not start the model.")) {
         void appendErrorLog(errorLogPath, { source: "main", kind: "startSession", message: text, stack: err instanceof Error ? err.stack : undefined });
-        throw new Error(`${text} Technical details are saved in: ${errorLogPath}`);
+        if (text.includes(MODEL_LOAD_FAILED_TEXT)) throw new Error(`${text} Technical details are saved in ${errorLogPath}`);
       }
       throw err;
     } finally {
