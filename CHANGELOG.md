@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.199 — 2026-11-30
+
+- Fold only ASCII letters in the Windows case-insensitive path check
+
 ## v0.1.0-beta.198 — 2026-11-30
 
 - Explain 'Failed to load model' and retry on CPU
