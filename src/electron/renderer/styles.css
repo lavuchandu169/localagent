@@ -2768,6 +2768,12 @@ label .hint-text {
   text-align: right;
 }
 
+#start-error {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 /* The routing panel reuses the provider row for model priority rows (badge, name, optional penalty note, checkbox and arrows): the name takes the free space and the controls stay compact. */
 #freellmapi-fallback-panel .freellmapi-provider-name {
   flex: 1 1 0;
