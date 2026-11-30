@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isWithin } from "./workspacePath.js";
 
 const MAX_REPORTED = 5;
 
@@ -50,7 +51,7 @@ export async function missingPathsNamedIn(reply: string, knownText: string, work
       continue;
     }
     const abs = path.resolve(root, rel);
-    if (abs !== root && !abs.startsWith(root + path.sep)) continue; // outside the workspace: not ours to judge
+    if (!isWithin(abs, root)) continue; // outside the workspace: not ours to judge
     try {
       await fs.access(abs);
     } catch {
@@ -67,7 +68,7 @@ export async function existingPathsNamedIn(reply: string, workspaceRoot: string)
   const existing: string[] = [];
   for (const rel of pathsNamedIn(reply)) {
     const abs = path.resolve(root, rel);
-    if (!abs.startsWith(root + path.sep)) continue;
+    if (abs === root || !isWithin(abs, root)) continue;
     try {
       const stat = await fs.stat(abs);
       if (stat.isFile()) existing.push(path.relative(root, abs).split(path.sep).join("/"));
