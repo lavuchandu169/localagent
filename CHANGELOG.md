@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.197 — 2026-11-30
+
+- Fix workspace path containment on case-insensitive filesystems (Windows)
+
 ## v0.1.0-beta.196 — 2026-11-30
 
 - Fix missing taskbar icon on Windows
