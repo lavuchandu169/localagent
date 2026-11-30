@@ -19,5 +19,13 @@ check("case differs: rejected when case-sensitive", !isWithin(path.join(root.toL
 check("case differs: accepted when case-insensitive", isWithin(path.join(root.toLowerCase(), "a"), root, true));
 const fsRoot = path.parse(root).root;
 check("a filesystem root contains its children", isWithin(path.join(fsRoot, "x"), fsRoot, false));
+if (process.platform === "darwin") {
+  check("macOS: the default is case-sensitive", !isWithin(path.join(root.toLowerCase(), "a"), root));
+}
+check("the default only folds case on Windows", isWithin(path.join(root.toLowerCase(), "a"), root) === (process.platform === "win32"));
 
-if (failures > 0) process.exit(1);
+if (failures > 0) {
+  console.error(`\n${failures} check(s) failed.`);
+  process.exit(1);
+}
+console.log("\nAll tests passed.");
