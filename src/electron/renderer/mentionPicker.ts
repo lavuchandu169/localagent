@@ -37,13 +37,26 @@ export function createMentionPicker(deps: MentionPickerDeps): MentionPicker {
   let lastQuery: string | null = null;
   let request = 0;
 
+  // One read at a time per session: a key pressed while a read is still running waits for that
+  // read, and does not start another walk of the folder.
+  let inFlight: { key: string; promise: Promise<string[]> } | null = null;
+
   async function files(): Promise<string[]> {
     const key = deps.sessionKey();
     if (key === null) return [];
     if (cache && cache.key === key && Date.now() - cache.at < FILE_LIST_MAX_AGE_MS) return cache.files;
-    const loaded = await deps.loadFiles();
-    cache = { key, at: Date.now(), files: loaded };
-    return loaded;
+    if (inFlight && inFlight.key === key) return inFlight.promise;
+    const promise = deps.loadFiles().then((loaded) => {
+      cache = { key, at: Date.now(), files: loaded };
+      return loaded;
+    });
+    const mine = { key, promise };
+    inFlight = mine;
+    const clear = () => {
+      if (inFlight === mine) inFlight = null;
+    };
+    promise.then(clear, clear);
+    return promise;
   }
 
   function close(): void {

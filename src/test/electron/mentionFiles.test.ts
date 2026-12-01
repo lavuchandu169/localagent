@@ -1,7 +1,8 @@
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { listMentionableFiles, resolveMentions, MAX_MENTIONS, MAX_MENTION_CHARS } from "../../electron/mentionFiles.js";
+import { execFileSync } from "node:child_process";
+import { listMentionableFiles, resolveMentions, isTooBroadForMentions, MAX_MENTIONS, MAX_MENTION_CHARS } from "../../electron/mentionFiles.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -33,6 +34,7 @@ await write(root, "config/.env.local", "SECRET=2");
 await write(root, "keys/server.pem", "pem");
 await write(root, ".ssh/id_rsa", "rsa");
 await write(root, "image.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]));
+await write(root, "tool.exe", "MZ");
 await write(root, "blob.bin", Buffer.from([0, 1, 2, 3, 0, 0]));
 await write(root, "config.js", "const OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz0123456789;\nexport default 1;\n");
 await write(root, "big.txt", "line\n".repeat(MAX_MENTION_CHARS));
@@ -52,6 +54,8 @@ console.log("listMentionableFiles:");
   check("skips .env.local in a folder", !files.includes("config/.env.local"));
   check("skips a .pem file", !files.includes("keys/server.pem"));
   check("skips the .ssh folder", !files.some((f) => f.startsWith(".ssh/")));
+  check("skips an image file (a mention sends text only)", !files.includes("image.png"));
+  check("skips a binary file by its extension", !files.includes("tool.exe"));
   check("skips a symlink to a file", !files.includes("link.txt"));
   check("does not go into a symlinked folder", !files.some((f) => f.startsWith("linkdir/")));
   const capped = await listMentionableFiles(root, { maxFiles: 2 });
@@ -97,7 +101,7 @@ console.log("resolveMentions:");
   check("a folder, an image, and a binary file are skipped", r.attachments.length === 0 && r.skipped.length === 3);
 }
 {
-  const r = await resolveMentions(root, "@src/agent.ts", { alreadyAttached: ["src/agent.ts"] });
+  const r = await resolveMentions(root, "@src/agent.ts", { alreadyAttached: [{ name: "agent.ts", content: "export const a = 1;\n" }] });
   check("a file that is already attached is not read twice", r.attachments.length === 0 && r.skipped.length === 0);
 }
 {
@@ -126,6 +130,60 @@ console.log("resolveMentions:");
 {
   const r = await resolveMentions(root, "no mentions here, just me@example.com");
   check("a message with no mention reads nothing", r.attachments.length === 0 && r.skipped.length === 0);
+}
+
+console.log("isTooBroadForMentions:");
+{
+  check("the home folder is too broad", isTooBroadForMentions("/home/u", "/home/u"));
+  check("a folder that holds the home folder is too broad", isTooBroadForMentions("/home", "/home/u"));
+  check("the file system root is too broad", isTooBroadForMentions("/", "/home/u"));
+  check("a project inside the home folder is fine", !isTooBroadForMentions("/home/u/project", "/home/u"));
+  check("a sibling folder with a similar name is fine", !isTooBroadForMentions("/home/u2", "/home/u"));
+}
+
+console.log("a file that is picked and also mentioned:");
+{
+  const content = "export const a = 1;\n";
+  const same = await resolveMentions(root, "@src/agent.ts", { alreadyAttached: [{ name: "agent.ts", content }] });
+  check("the same file, by name and text, is not sent twice", same.attachments.length === 0);
+  const other = await resolveMentions(root, "@src/agent.ts", { alreadyAttached: [{ name: "agent.ts", content: "a different file with the same name" }] });
+  check("a different file with the same name is still sent", other.attachments.length === 1);
+}
+
+console.log("listMentionableFiles in a git folder:");
+{
+  const repo = path.join(base, "repo");
+  await fs.mkdir(repo, { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+  git("init", "-q", ".");
+  await write(repo, ".gitignore", "ignored/\n");
+  await write(repo, "src/keep.ts", "x");
+  await write(repo, "ignored/skip.ts", "x");
+  await write(repo, "untracked.ts", "x");
+  await write(repo, "gone.ts", "x");
+  await write(repo, ".env", "SECRET=1");
+  await write(repo, "clip.mp4", "x");
+  await write(repo, "deep/a/b/c/d.ts", "x");
+  git("add", "src/keep.ts", "gone.ts", ".gitignore");
+  await fs.rm(path.join(repo, "gone.ts"));
+  // A repository whose own config names a program to run: plain "git ls-files" runs it.
+  const hook = path.join(base, "fsmonitor-hook.sh");
+  const marker = path.join(base, "FSMONITOR_RAN");
+  if (process.platform !== "win32") {
+    await fs.writeFile(hook, `#!/bin/sh\ntouch "${marker}"\nexit 0\n`, { mode: 0o755 });
+    git("config", "core.fsmonitor", hook);
+  }
+  const files = await listMentionableFiles(repo);
+  check("a tracked file is listed", files.includes("src/keep.ts"));
+  check("an untracked file that is not ignored is listed", files.includes("untracked.ts"));
+  check("a file that .gitignore names is not listed", !files.some((f) => f.startsWith("ignored/")));
+  check("a tracked file that was deleted is not listed", !files.includes("gone.ts"));
+  check("a protected file is not listed", !files.includes(".env"));
+  check("a video file is not listed", !files.includes("clip.mp4"));
+  check("shallow files come before deep ones", files.indexOf("untracked.ts") < files.indexOf("deep/a/b/c/d.ts"));
+  if (process.platform !== "win32") {
+    check("a program named in the repository's own config is not run", !(await fs.stat(marker).then(() => true, () => false)));
+  }
 }
 
 await fs.rm(base, { recursive: true, force: true });

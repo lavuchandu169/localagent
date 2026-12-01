@@ -1,4 +1,4 @@
-import { activeMention, applyMention, extractMentions, rankPaths } from "../../mentions.js";
+import { activeMention, applyMention, extractMentions, looksLikeFilePath, rankPaths } from "../../mentions.js";
 
 let failed = 0;
 function check(name: string, cond: boolean): void {
@@ -56,6 +56,12 @@ check("the list has no repeated path", new Set(rankPaths("a", files)).size === r
   check("a space is added at the end of the text", r.text === "@src/agent.ts ");
   check("the caret follows that space", r.caret === r.text.length);
 }
+
+// looksLikeFilePath: is a mention worth a message when it cannot be used?
+check("a path with a folder looks like a file", looksLikeFilePath("src/a.ts"));
+check("a name with an extension looks like a file", looksLikeFilePath("README.md"));
+check("a decorator does not look like a file", !looksLikeFilePath("Injectable"));
+check("a person's handle does not look like a file", !looksLikeFilePath("alice"));
 
 if (failed > 0) {
   console.error(`${failed} check(s) failed`);

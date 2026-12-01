@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { AttachedText } from "../types.js";
 import { extractMentions } from "../mentions.js";
@@ -12,6 +14,9 @@ export const MAX_MENTIONS = 5;
 /** The most characters of one mentioned file that are sent. A whole large file would fill a small model's memory. */
 export const MAX_MENTION_CHARS = 40_000;
 
+/** Files a mention cannot send: it sends text only. Images go in with the attach button. */
+const BINARY_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|icns|tiff?|mp[34]|mov|avi|mkv|webm|wav|flac|ogg|pdf|zip|gz|tgz|bz2|xz|7z|rar|tar|jar|class|woff2?|ttf|otf|eot|exe|dll|so|dylib|bin|o|a|node|wasm|sqlite3?|db|gguf|onnx|pt)$/i;
+
 /** Folders the list never goes into: they are huge, generated, or hold the repository's own data. */
 const SKIP_FOLDERS = new Set(["node_modules", ".git", "dist", "build", ".next", "coverage", "venv", ".venv", "target", "vendor", "__pycache__"]);
 
@@ -20,12 +25,69 @@ const DEFAULT_MAX_FILES = 5000;
 const MAX_VISITED = 50_000;
 
 /**
- * Relative paths (with "/") of the files the "@" list can offer.
- * A file that read_file would refuse (a key, a .env file) is not listed,
- * and a symbolic link is never followed: a link can point out of the workspace.
+ * True for a folder that is too broad to list or to read from: the home folder, a folder that
+ * holds it, or the file system root. A session with no chosen folder runs in the home folder, and
+ * there the list would offer files such as ~/.npmrc or ~/.kube/config, which hold secrets that the
+ * protected-file rules do not name.
+ */
+export function isTooBroadForMentions(root: string, home: string = os.homedir()): boolean {
+  const rel = path.relative(path.resolve(root), path.resolve(home));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function depthOf(rel: string): number {
+  return rel.split("/").length;
+}
+
+/**
+ * The files git lists for the folder: tracked files and untracked files that .gitignore does not
+ * exclude. Returns null when the folder is not a git folder, or git is not installed.
+ * "core.fsmonitor=false" matters: a repository's own config can name a program that plain
+ * "git ls-files" runs.
+ */
+function gitFiles(root: string): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    execFile(
+      "git",
+      ["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+      { cwd: root, timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } },
+      (err, stdout) => resolve(err ? null : stdout.split("\0").filter(Boolean))
+    );
+  });
+}
+
+/** Keeps the paths that are real files now. Git still lists a tracked file that was deleted, and a submodule shows as a folder. */
+async function onlyRegularFiles(root: string, candidates: string[]): Promise<string[]> {
+  const keep: string[] = [];
+  for (let i = 0; i < candidates.length; i += 64) {
+    const batch = candidates.slice(i, i + 64);
+    const stats = await Promise.all(batch.map((rel) => fs.lstat(path.join(root, rel)).catch(() => null)));
+    batch.forEach((rel, j) => {
+      if (stats[j]?.isFile()) keep.push(rel);
+    });
+  }
+  return keep;
+}
+
+/**
+ * Relative paths (with "/") of the files the "@" list can offer. In a git folder this is what git
+ * lists, so .gitignore is followed and copies in ignored folders (build output, other checkouts) do
+ * not fill the list. Elsewhere the folder is walked.
+ * A file that read_file would refuse (a key, a .env file) is not listed, and a symbolic link is
+ * never followed: a link can point out of the workspace.
  */
 export async function listMentionableFiles(root: string, options: { maxFiles?: number } = {}): Promise<string[]> {
   const maxFiles = options.maxFiles ?? DEFAULT_MAX_FILES;
+  const fromGit = await gitFiles(root);
+  if (fromGit) {
+    const candidates = fromGit.filter((rel) => !isProtectedPath(rel) && !BINARY_EXTENSION.test(rel)).sort((a, b) => depthOf(a) - depthOf(b) || a.localeCompare(b));
+    // Shallow files first, so a cap cuts the deepest ones. Check a few more than the cap, because some may not be files.
+    return (await onlyRegularFiles(root, candidates.slice(0, maxFiles + 200))).slice(0, maxFiles);
+  }
+  return walkFiles(root, maxFiles);
+}
+
+async function walkFiles(root: string, maxFiles: number): Promise<string[]> {
   const out: string[] = [];
   let visited = 0;
   // Breadth first, so shallow files come before deep ones when the cap cuts the list.
@@ -45,7 +107,7 @@ export async function listMentionableFiles(root: string, options: { maxFiles?: n
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         if (!SKIP_FOLDERS.has(entry.name) && !isProtectedPath(`${childRel}/`)) queue.push(childRel);
-      } else if (entry.isFile() && !isProtectedPath(childRel)) {
+      } else if (entry.isFile() && !isProtectedPath(childRel) && !BINARY_EXTENSION.test(childRel)) {
         out.push(childRel);
       }
     }
@@ -67,13 +129,12 @@ export interface SkippedMention {
 export async function resolveMentions(
   root: string,
   task: string,
-  options: { alreadyAttached?: readonly string[] } = {}
+  options: { alreadyAttached?: readonly AttachedText[] } = {}
 ): Promise<{ attachments: AttachedText[]; skipped: SkippedMention[]; notes: string[] }> {
   const attachments: AttachedText[] = [];
   const skipped: SkippedMention[] = [];
   const notes: string[] = [];
-  const already = new Set(options.alreadyAttached ?? []);
-  const mentioned = extractMentions(task).filter((p) => !already.has(p));
+  const mentioned = extractMentions(task);
   if (mentioned.length > MAX_MENTIONS) {
     // One line for all of them: a message with thousands of "@" must not give thousands of lines.
     skipped.push({ path: `${mentioned.length - MAX_MENTIONS} more`, reason: `only ${MAX_MENTIONS} files can be mentioned in one message.` });
@@ -105,6 +166,8 @@ export async function resolveMentions(
         skipped.push({ path: mention, reason: "only text files can be mentioned." });
         continue;
       }
+      // A file the person also picked with the attach button has the same name (without its folder) and the same text.
+      if ((options.alreadyAttached ?? []).some((a) => a.name === path.basename(mention) && a.content === picked.content)) continue;
       // The same redaction read_file applies, because the text goes to the model, which may be in the cloud.
       let content = redactSecrets(picked.content);
       if (content.length > MAX_MENTION_CHARS) {

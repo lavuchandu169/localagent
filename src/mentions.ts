@@ -91,3 +91,8 @@ export function applyMention(text: string, mention: ActiveMention, path: string)
   }
   return { text: `${before}${insert} ${after}`, caret: before.length + insert.length + 1 };
 }
+
+/** True when a mention reads like a file (it has a folder or an extension), not a handle or a decorator such as "@Injectable". */
+export function looksLikeFilePath(mention: string): boolean {
+  return mention.includes("/") || /\.[A-Za-z0-9]+$/.test(mention);
+}

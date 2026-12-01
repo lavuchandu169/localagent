@@ -95,6 +95,26 @@ try {
   const logText = await page.locator("#event-log").innerText();
   rec("the person is told the .env mention was skipped", /Could not attach @\.env/.test(logText), (logText.match(/Could not attach[^\n]*/)||[""])[0]);
   await page.screenshot({ path: path.join(outDir, "after-send.png") });
+  // A session with no chosen folder runs in the home folder: nothing may be offered or read there.
+  const ud2 = fs.mkdtempSync(path.join(os.tmpdir(), "la-mention-ud2-"));
+  const app2 = await playwright._electron.launch({ executablePath: electronPath, args: [path.join(ROOT, "dist/electron/main.js"), `--user-data-dir=${ud2}`], cwd: ROOT, env });
+  try {
+    const page2 = await app2.firstWindow(); await page2.setViewportSize({ width: 1280, height: 820 }).catch(() => {});
+    await page2.waitForLoadState("domcontentloaded"); await page2.waitForTimeout(1500);
+    for (const sel of ["#onboarding-dismiss", "#whats-new-dismiss"]) if (await page2.locator(sel).isVisible().catch(() => false)) await page2.click(sel);
+    await page2.selectOption("#model-select", "custom-server");
+    await page2.fill("#base-url", `http://127.0.0.1:${port}/v1`); await page2.fill("#external-model", "fake-model");
+    await page2.click("#start-session"); await page2.waitForSelector("#task-input:not([disabled])", { timeout: 20000 });
+    const input2 = page2.locator("#task-input");
+    await input2.click(); await input2.pressSequentially("@");
+    await page2.waitForTimeout(800);
+    rec("with no workspace folder, the @ list stays closed", await page2.locator("#mention-list").isHidden());
+    const before = received.length;
+    await input2.fill("what is in @docs/notes.md ?"); await input2.press("Enter");
+    await page2.waitForFunction(() => document.body.innerText.includes("Got it."), null, { timeout: 20000 });
+    rec("with no workspace folder, no file is attached", !received.slice(before).join("\n").includes("Attached file"));
+    rec("with no workspace folder, the person is told to choose one", /No files were attached/.test(await page2.locator("#event-log").innerText()));
+  } finally { await app2.close().catch(() => {}); fs.rmSync(ud2, { recursive: true, force: true }); }
   code = results.every(Boolean) ? 0 : 1;
 } catch (e) { console.error("ERROR", e); code = 2; } finally { await app.close().catch(()=>{}); server.close(); fs.rmSync(ws,{recursive:true,force:true}); fs.rmSync(ud,{recursive:true,force:true}); }
 console.log(code === 0 ? "ALL PASS" : "FAILED"); process.exit(code);
