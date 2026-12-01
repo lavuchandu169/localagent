@@ -19,7 +19,7 @@ import { listAllowedCommands, removeAllowedCommand } from "../commandRules.js";
 import type { SessionConfig, ResumePayload } from "./sessionRegistry.js";
 import { loadOrganization, saveOrganization, type Organization } from "../organization.js";
 import { runOrganizationInitiative } from "./organizationSession.js";
-import type { AttachedImage, AttachedText, PermissionMode } from "../types.js";
+import type { AgentEvent, AttachedImage, AttachedText, PermissionMode } from "../types.js";
 import { checkCachedModels, deleteModel } from "./modelCache.js";
 import { MODEL_LOAD_FAILED_TEXT } from "../providers/embeddedLlama.js";
 import { searchHuggingFaceGgufModels } from "./modelSearch.js";
@@ -42,6 +42,7 @@ import { loadGithubSettings, saveGithubSettings, resolveGithubClientId } from ".
 import { createGithubCreateRepoTool, createGithubCreatePrTool } from "./githubTools.js";
 import { appendErrorLog } from "./errorLog.js";
 import { readAttachment, type PickedAttachment } from "./attachments.js";
+import { listMentionableFiles, resolveMentions } from "./mentionFiles.js";
 import { wireAutoUpdater, type UpdateManager } from "./updateManager.js";
 import { isFreellmapiRunning, stopFreellmapiServer, setFreellmapiStorageCrypto } from "./freellmapiHost.js";
 import { isAllowedExternalUrl } from "./externalUrl.js";
@@ -524,17 +525,29 @@ app.whenReady().then(async () => {
       // !entry check already throws, so a denied foreign-owned session
       // can't be told apart from a genuinely unknown id.
       if (!(await isSessionOwnedByCurrentAccount(sessionId))) throw new Error(`Unknown session: ${sessionId}`);
-      return runTask(
-        registry,
-        sessionId,
-        task,
-        (agentEvent) => {
-          event.sender.send("agent:event", sessionId, agentEvent);
-        },
-        attachments
-      );
+      const send = (agentEvent: AgentEvent) => event.sender.send("agent:event", sessionId, agentEvent);
+      // "@path" in the message: read those files here, in the main process, against the
+      // session's own workspace. The renderer never supplies a path to read.
+      const workspaceRoot = registry.sessions.get(sessionId)?.session.getWorkspaceRoot();
+      let withMentions = attachments;
+      if (workspaceRoot) {
+        const { attachments: mentioned, skipped, notes } = await resolveMentions(workspaceRoot, task, {
+          alreadyAttached: (attachments?.textAttachments ?? []).map((a) => a.name),
+        });
+        for (const s of skipped) send({ type: "status", message: `Could not attach @${s.path}: ${s.reason}` });
+        for (const note of notes) send({ type: "status", message: note });
+        if (mentioned.length > 0) withMentions = { ...attachments, textAttachments: [...(attachments?.textAttachments ?? []), ...mentioned] };
+      }
+      return runTask(registry, sessionId, task, send, withMentions);
     }
   );
+
+  // The "@" list in the task box: the files of the session's workspace, offered by name only.
+  ipcMain.handle("agent:list-mention-files", async (_event, sessionId: string) => {
+    if (typeof sessionId !== "string" || !(await isSessionOwnedByCurrentAccount(sessionId))) return [];
+    const workspaceRoot = registry.sessions.get(sessionId)?.session.getWorkspaceRoot();
+    return workspaceRoot ? listMentionableFiles(workspaceRoot) : [];
+  });
 
   ipcMain.handle("organization:load", async (_event, workspaceRoot: string) => {
     return loadOrganization(workspaceRoot);

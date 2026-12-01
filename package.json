@@ -27,6 +27,7 @@
     "check:ui": "node scripts/ui-smoothness-check.mjs",
     "check:smoke": "node scripts/app-smoke.mjs",
     "check:window": "node scripts/real-window-check.mjs",
+    "check:mentions": "node scripts/mention-check.mjs",
     "check:a11y": "node scripts/accessibility-check.mjs",
     "release:checks": "node scripts/release-checks.mjs",
     "check:security": "node scripts/security-regressions.mjs"

@@ -1,4 +1,5 @@
 import type { AgentEvent, AttachedImage, AttachedText, ChatMessage, PermissionMode, ProposedPlan, ToolCall } from "../../types.js";
+import { createMentionPicker } from "./mentionPicker.js";
 import { isEphemeralStreamEvent } from "../../types.js";
 import { groupDiffIntoSegments } from "../../diffUtil.js";
 import type { ProviderConfig, SessionConfig } from "../sessionRegistry.js";
@@ -167,6 +168,7 @@ export type McpServerStatus = { state: "connecting" } | { state: "connected"; to
 interface AgentBridge {
   startSession(config: SessionConfig, resume?: ResumePayload): Promise<{ sessionId: string; workspaceRoot: string; checkpointHash: string | null }>;
   runTask(sessionId: string, task: string, attachments?: { images?: AttachedImage[]; textAttachments?: AttachedText[] }): Promise<void>;
+  listMentionFiles(sessionId: string): Promise<string[]>;
   pickAttachments(limit?: number): Promise<{ attachments: PickedAttachment[]; errors: { name: string; error: string }[]; skipped: number }>;
   respondPermission(sessionId: string, callId: string, approved: boolean, approvedHunkIds?: number[], remember?: boolean): Promise<void>;
   listCommandRules(workspaceRoot: string): Promise<string[]>;
@@ -2886,6 +2888,32 @@ runTaskBtn.addEventListener("click", async () => {
   }
 });
 
+// "@" in the task box opens a list of the workspace's files. The picker's own key
+// handler is added first, so Enter or Tab on a highlighted file never also sends the task.
+const mentionPicker = createMentionPicker({
+  input: taskInput,
+  list: byId<HTMLDivElement>("mention-list"),
+  sessionKey: () => activeTab(tabRegistry)?.sessionId ?? null,
+  loadFiles: async () => {
+    const id = activeTab(tabRegistry)?.sessionId;
+    return id ? window.agent.listMentionFiles(id) : [];
+  },
+  onTextChanged: () => {
+    const tab = activeTab(tabRegistry);
+    if (tab) tab.draftTask = taskInput.value;
+    updatePreSendCostEstimate();
+  },
+});
+taskInput.addEventListener("keydown", (e) => {
+  mentionPicker.handleKeydown(e);
+});
+taskInput.addEventListener("keyup", (e) => {
+  // Arrow Up and Down move the highlighted row; only a caret move should re-read the text.
+  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) mentionPicker.refresh();
+});
+taskInput.addEventListener("click", () => mentionPicker.refresh());
+taskInput.addEventListener("blur", () => mentionPicker.close());
+
 taskInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
@@ -2897,6 +2925,7 @@ taskInput.addEventListener("input", () => {
   const tab = activeTab(tabRegistry);
   if (tab) tab.draftTask = taskInput.value;
   updatePreSendCostEstimate();
+  mentionPicker.refresh();
 });
 
 window.agent.onSessionsChanged(() => {

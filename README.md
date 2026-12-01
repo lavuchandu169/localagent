@@ -44,6 +44,7 @@ Everything in this document is real. It works today. For the list of gaps, see [
   - [Organization](#organization)
   - [Checkpoints, diffs, and file changes](#checkpoints-diffs-and-file-changes)
   - [Custom models: type a path or search Hugging Face](#custom-models-type-a-path-or-search-hugging-face)
+  - [Mention a file with @](#mention-a-file-with-)
   - [Command palette](#command-palette)
   - [First-run onboarding](#first-run-onboarding)
   - [Auto-updates](#auto-updates)
@@ -336,6 +337,17 @@ Every proposed edit shows you the real colored diff before you approve it. Each 
 
 Beyond the 10 curated models, the Model dropdown has a "Custom local model (Hugging Face GGUF)…" option. Use it to type any `hf:org/repo:quant` path directly. The app downloads and runs this model exactly like a curated one. You need no app update to try something new. A search box above the field queries Hugging Face's GGUF listings directly. Type a keyword, select a result, and the app fills in the path for you. It defaults to the `Q4_K_M` quant; you can edit this if a repo does not ship that quant. Unlike the curated list, the app runs no quality check and no tool-call-format check on a custom model.
 
+### Mention a file with @
+
+In the task box, type `@` and a few letters of a file name. A list of files from the workspace opens above the box. Use the arrow keys to move in the list. Press Enter or Tab to choose a file, or press Escape to close the list. You can also click a file. The chosen file becomes `@path/to/file` in your message. When you send the message, the app reads each mentioned file and sends its text to the model with your task.
+
+- You can mention up to 5 files in one message. The app sends only the first 40,000 characters of a large file, and it tells you when it does this.
+- The app does not offer or send protected files: `.env` files, keys (`.pem`, `.key`, `id_rsa`), `.ssh`, `.aws`, and `.git`. It also does not follow a symbolic link that leads out of the workspace. If you type a protected path yourself, the app shows a line that says it did not attach the file.
+- The app removes secret-like text, for example `API_KEY=...`, from a file before it sends the file. This is the same rule as the `read_file` tool.
+- A mention can name text files only. A folder, an image, or a binary file is not sent.
+- A file name that has a space in it cannot be mentioned. Use the attach button for such a file.
+- Text that looks like a mention but is not a file in the workspace, for example `@types/node`, stays as plain text. The app shows no error for it.
+
 ### Command palette
 
 Open it with Ctrl+K or Cmd+K, or the 🔎 icon in the activity bar. Type to jump to any saved session, or to open Settings, About, or MCP Servers. Use the arrow keys to move, and Enter to select. The palette only navigates; it does not change a running session's own settings, such as its model or a checkpoint revert. For those actions, use the session's own form UI.
@@ -505,6 +517,10 @@ npm rebuild better-sqlite3
 `npm run rebuild:native` prepares the database module for Electron. After the check, run `npm rebuild better-sqlite3` to prepare it for Node again, or `npm test` fails. The first run of this check found 7 failing rules and two keyboard problems (dialogs did not hold focus, and closing a tab with the keyboard lost focus). All are fixed.
 
 
+### Mention check
+
+`npm run check:mentions` starts the built desktop app against a fake model and checks the `@` file mentions from start to end. The fake model records every request, so the check looks at what the model really receives. The check confirms that the list opens and filters, that the keys work, that the text of a mentioned file reaches the model, and that the text of a `.env` file never reaches the model. It also runs axe-core on the task box with the list open, in all four themes. It needs the same one-time setup as the other app checks: `npm install --no-save playwright-core axe-core`, then `npm run rebuild:native`. Run `npm rebuild better-sqlite3` after it.
+
 ### App launch check
 
 `npm run check:smoke` starts the built desktop app and checks that it comes up: the window opens, the preload bridge is there, the page has no access to Node, the content security policy blocks an inline script, and nothing throws while the page loads. It takes about 15 seconds and works on macOS, Windows and Linux (Linux needs a display). It needs the same one-time setup as the other app checks: `npm install --no-save playwright-core`, then `npm run rebuild:native`. CI runs it on Windows in a separate `windows` job, together with the build and the test suite, so a Windows-only failure shows up on the pull request and not in the release build.
@@ -549,6 +565,7 @@ This is a real, [source-traced](https://github.com/tt-a1i/archify) diagram. It i
 | `src/tools/` | `read_file`, `list_directory`, `find_files`, `grep`, `update_todos`, `web_search`, `edit_file`, `delete_file`, `run_command` |
 | `src/permissions.ts` | `PermissionEngine` — the deterministic policy layer |
 | `src/protected.ts` | Protected-path matching and secret redaction |
+| `src/mentions.ts` / `src/electron/mentionFiles.ts` | The rules for `@` file mentions, and the safe listing and reading of mentioned files |
 | `src/checkpoints.ts` / `src/changesSince.ts` | Scratch-index checkpoint/revert and the "Files changed" diff computation |
 | `src/mcpToolAdapter.ts` | Adapts a connected MCP server's tools into this app's own `Tool` shape |
 | `src/sessionStore.ts` | Explicit-path local session persistence (file-per-session + index) |

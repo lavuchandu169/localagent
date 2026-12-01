@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("agent", {
   getChanges: (sessionId) => ipcRenderer.invoke("agent:get-changes", sessionId),
   pickWorkspace: () => ipcRenderer.invoke("agent:pick-workspace"),
   pickAttachments: (limit) => ipcRenderer.invoke("agent:pick-attachments", limit),
+  listMentionFiles: (sessionId) => ipcRenderer.invoke("agent:list-mention-files", sessionId),
   listCachedModels: () => ipcRenderer.invoke("agent:list-cached-models"),
   deleteCachedModel: (id) => ipcRenderer.invoke("agent:delete-cached-model", id),
   searchHfModels: (query) => ipcRenderer.invoke("agent:search-hf-models", query),
