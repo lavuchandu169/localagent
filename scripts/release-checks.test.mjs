@@ -12,9 +12,9 @@ function check(name, cond) {
 console.log("planSteps:");
 {
   const ids = (o) => planSteps(o).map((s) => s.id);
-  check("the default plan builds, tests, then checks the app", ids({}).join() === "build,node-native,tests,security,electron-native,ui,a11y");
+  check("the default plan builds, tests, then checks the app", ids({}).join() === "build,node-native,tests,security,electron-native,ui,a11y,mentions");
   check("--skip-build leaves out the build", !ids({ skipBuild: true }).includes("build"));
-  check("--model adds the real-window check after the other app checks", ids({ model: "qwen-coder-7b" }).join() === "build,node-native,tests,security,electron-native,ui,a11y,window");
+  check("--model adds the real-window check after the other app checks", ids({ model: "qwen-coder-7b" }).join() === "build,node-native,tests,security,electron-native,ui,a11y,mentions,window");
   check("--eval adds the real-model tasks", ids({ evalTarget: "embedded:qwen-coder-3b" }).includes("eval"));
   const plan = planSteps({ model: "qwen-coder-7b", evalTarget: "embedded:qwen-coder-3b" });
   const nativeIndex = plan.findIndex((s) => s.id === "electron-native");
@@ -54,9 +54,9 @@ console.log("\nmissingPrerequisites:");
   const plan = planSteps({ model: "qwen-coder-7b" });
   const all = { display: true, playwright: true, axe: true, model: true };
   check("nothing is missing when everything is there", missingPrerequisites(plan, all).size === 0);
-  check("no screen skips every app check", ["ui", "a11y", "window"].every((id) => missingPrerequisites(plan, { ...all, display: false }).has(id)) && !missingPrerequisites(plan, { ...all, display: false }).has("tests"));
+  check("no screen skips every app check", ["ui", "a11y", "mentions", "window"].every((id) => missingPrerequisites(plan, { ...all, display: false }).has(id)) && !missingPrerequisites(plan, { ...all, display: false }).has("tests"));
   check("no playwright skips the app checks and says how to install it", /npm install --no-save playwright-core/.test(missingPrerequisites(plan, { ...all, playwright: false }).get("ui") ?? ""));
-  check("no axe skips only the accessibility check", missingPrerequisites(plan, { ...all, axe: false }).has("a11y") && !missingPrerequisites(plan, { ...all, axe: false }).has("ui"));
+  check("no axe skips only the checks that use it (accessibility and mentions)", missingPrerequisites(plan, { ...all, axe: false }).has("a11y") && missingPrerequisites(plan, { ...all, axe: false }).has("mentions") && !missingPrerequisites(plan, { ...all, axe: false }).has("ui"));
   check("a model that is not downloaded skips only the real-window check", missingPrerequisites(plan, { ...all, model: false }).has("window") && !missingPrerequisites(plan, { ...all, model: false }).has("ui"));
 }
 

@@ -764,9 +764,14 @@ export class AgentSession {
     this.allowedCommands = this.canUseCommandRules() ? new Set(commands.map((c) => c.trim()).filter(isRememberableCommand)) : new Set();
   }
 
+  /** True when the person chose a workspace folder. A session with none runs in the home folder, which is not a workspace they chose. */
+  hasChosenWorkspace(): boolean {
+    return this.opts.hasWorkspace !== false && this.opts.workspaceRoot !== os.homedir();
+  }
+
   /** Rules belong to a workspace the user chose. The home-directory fallback is not one. */
   private canUseCommandRules(): boolean {
-    return this.opts.hasWorkspace !== false && this.opts.workspaceRoot !== os.homedir();
+    return this.hasChosenWorkspace();
   }
 
   /**

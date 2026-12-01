@@ -541,13 +541,14 @@
             <button type="button" class="example-prompt-chip">What can you help me with?</button>
           </div>
           <div id="attachment-chips" hidden></div>
+          <div id="mention-list" role="listbox" aria-label="Files to mention" hidden></div>
           <div class="row" id="composer-row">
             <button id="attach-file" type="button" disabled title="Attach a file (text or image)" aria-label="Attach a file"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4L15 7"/></svg></button>
             <textarea id="task-input" placeholder="Describe the task…" disabled></textarea>
             <button id="stop-task" type="button" hidden title="Stop the running task">Stop</button>
             <button id="run-task" class="primary" disabled>Run</button>
           </div>
-          <div id="task-input-hint" class="hint-text">Enter to run · Shift+Enter for a new line · up to 5 attachments per task</div>
+          <div id="task-input-hint" class="hint-text">Enter to run · Shift+Enter for a new line · @ to mention a file · up to 5 attachments per task</div>
           <div id="queued-followup-hint" class="hint-text" hidden>While a task is running, Enter (or Run) queues what you type — it's sent automatically the moment this one finishes.</div>
           <div id="pre-send-cost-estimate" class="hint-text" hidden title="A rough estimate from the message's character count, not a real token count — and input only, since the model's reply length can't be known in advance."></div>
           <div class="row" id="status-bar">

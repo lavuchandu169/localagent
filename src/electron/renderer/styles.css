@@ -2784,3 +2784,55 @@ label .hint-text {
 #freellmapi-fallback-panel .freellmapi-model-penalty {
   flex: 1 0 100%;
 }
+
+/* The "@" file list: opens above the task box, in the same column as the pill. */
+#mention-list {
+  width: min(760px, calc(100% - 32px));
+  margin: 0 auto;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--bg-raised);
+  border: 1px solid var(--text-dim);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  padding: 4px;
+}
+
+#mention-list[hidden] {
+  display: none;
+}
+
+.mention-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.mention-option.selected {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-raised));
+}
+
+/* On the highlighted row the folder name needs the full text color: the dim one is too faint on the tinted background. */
+.mention-option.selected .mention-dir {
+  color: var(--text);
+}
+
+.mention-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mention-dir {
+  color: var(--text-dim);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
