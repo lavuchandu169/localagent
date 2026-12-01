@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.203 — 2026-12-01
+
+- Add @-mentions: type @ in the task box to send a file with the task
+
 ## v0.1.0-beta.202 — 2026-11-30
 
 - Make the setup-race test pick a free port instead of guessing one
