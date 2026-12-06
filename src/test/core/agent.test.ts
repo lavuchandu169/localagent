@@ -6,7 +6,7 @@ import { promises as fs } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { PermissionEngine, classifyCommand } from "../../permissions.js";
-import { AgentSession, DEFAULT_SYSTEM_PROMPT } from "../../agent.js";
+import { AgentSession, DEFAULT_SYSTEM_PROMPT, NO_FOLDER_NOTE } from "../../agent.js";
 import { defaultToolRegistry, ToolRegistry } from "../../toolRegistry.js";
 import { MockProvider } from "../../providers/mockProvider.js";
 import type { MockScriptEntry } from "../../providers/mockProvider.js";
@@ -2936,6 +2936,53 @@ await (async () => {
     );
   }
 })();
+
+console.log("\nNo folder open and the task needs files (the 3B-model report: three futile nudges, then a misleading failure):");
+{
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "localagent-no-folder-msg-"));
+  const code = "Here is the code:\n\n```python\nprint('hi')\n```\n";
+  const make = (script: ChatResponse[]) =>
+    new AgentSession({ workspaceRoot: tmpDir, hasWorkspace: false, model: "mock", provider: new MockProvider(script), tools: defaultToolRegistry(), permissionMode: "DEFAULT" });
+  {
+    const provider = new MockProvider([{ turn: { type: "final", content: code } }]);
+    const session = new AgentSession({ workspaceRoot: tmpDir, hasWorkspace: false, model: "mock", provider, tools: defaultToolRegistry(), permissionMode: "DEFAULT" });
+    const events: AgentEvent[] = [];
+    for await (const e of session.run("write me a python script for a movie website, write all the files needed")) events.push(e);
+    check("the model is not nudged to call edit_file", !events.some((e) => e.type === "status" && /nudging/i.test(e.message)));
+    check("only one model call is made", provider.receivedRequests.length === 1);
+    check("the code it wrote is shown", events.some((e) => e.type === "text" && e.text.includes("print('hi')")));
+    check("the person is told to choose a folder", events.some((e) => e.type === "status" && e.message === NO_FOLDER_NOTE));
+    const done = events.find((e) => e.type === "done");
+    check("the code was given as an answer, so the task is not reported as failed", done?.type === "done" && done.success === true);
+  }
+  {
+    const session = make([
+      { turn: { type: "tool_calls", toolCalls: [{ id: "e1", name: "edit_file", arguments: { path: "app.py", content: "x" } }] } },
+      { turn: { type: "final", content: "I'm sorry, but I can't assist with that request." } },
+    ]);
+    const events: AgentEvent[] = [];
+    for await (const e of session.run("create a flask app with app.py")) events.push(e);
+    const done = events.find((e) => e.type === "done");
+    check("a refused write ends the task as failed", done?.type === "done" && done.success === false);
+    check("the summary names the real reason", done?.type === "done" && done.summary.includes("No folder is open") && done.summary.includes("Nothing was changed"));
+    check("the person is told to choose a folder", events.some((e) => e.type === "status" && e.message === NO_FOLDER_NOTE));
+  }
+  {
+    const session = make([{ turn: { type: "final", content: code } }]);
+    const events: AgentEvent[] = [];
+    for await (const e of session.run("explain what a python script is")) events.push(e);
+    check("a task that does not ask for files gets no folder note", !events.some((e) => e.type === "status" && e.message === NO_FOLDER_NOTE));
+  }
+  {
+    const provider = new MockProvider([{ turn: { type: "final", content: code } }, { turn: { type: "final", content: "ok" } }]);
+    const session = new AgentSession({ workspaceRoot: tmpDir, hasWorkspace: true, model: "mock", provider, tools: defaultToolRegistry(), permissionMode: "DEFAULT" });
+    const events: AgentEvent[] = [];
+    for await (const e of session.run("write me a python script, write all the files needed")) events.push(e);
+    check("with a folder open the nudge still fires (unchanged)", events.some((e) => e.type === "status" && /nudging/i.test(e.message)));
+    check("with a folder open there is no folder note", !events.some((e) => e.type === "status" && e.message === NO_FOLDER_NOTE));
+  }
+  await fs.rm(tmpDir, { recursive: true, force: true });
+}
 
 console.log("\nNo workspace selected — chat-only guard (real bug report: a plain \"hello\" with no folder chosen got an edit_file call proposed and approved into the home directory):");
 {
