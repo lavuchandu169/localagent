@@ -171,6 +171,33 @@ try {
     const replies = r.session.getMessages().filter((m) => m.role === "tool" && m.name === "delegate_work").map((m) => m.content);
     check("workers share the per-task limit with the other helpers", replies.length === MAX_DELEGATIONS_PER_TASK + 1 && /limit of/.test(replies[replies.length - 1]!));
   }
+  console.log("\nA mode change while a helper works:");
+  {
+    await fs.rm(path.join(root, "m1.ts"), { force: true });
+    await fs.rm(path.join(root, "m2.ts"), { force: true });
+    const provider = new MockProvider([
+      call("d1", "delegate_work", { task: "Create m1.ts then m2.ts." }),
+      call("w1", "edit_file", { path: "m1.ts", content: "1\n" }),
+      call("w2", "edit_file", { path: "m2.ts", content: "2\n" }),
+      final("Tried both."),
+      final("ok"),
+    ]);
+    const session: AgentSession = new AgentSession({
+      workspaceRoot: root,
+      model: "mock",
+      provider,
+      tools: defaultToolRegistry(() => [], { delegate: true }),
+      permissionMode: "ACCEPT_EDITS",
+      onApprovalNeeded: async (c) => {
+        // The person approves the first edit, then switches to plan mode while the helper is still running.
+        if (c.name === "edit_file") session.setPermissionMode("PLAN");
+        return { approved: true };
+      },
+    });
+    for await (const _ of session.run("go")) void _;
+    check("the edit approved before the switch was written", await fs.stat(path.join(root, "m1.ts")).then(() => true, () => false));
+    check("the next edit by the same helper is refused after the switch to plan mode", !(await fs.stat(path.join(root, "m2.ts")).then(() => true, () => false)));
+  }
 } finally {
   await fs.rm(root, { recursive: true, force: true });
 }

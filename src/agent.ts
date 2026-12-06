@@ -733,6 +733,8 @@ export class AgentSession {
    */
   private pendingSubagentEvents: AgentEvent[] = [];
   private helperEventWake: (() => void) | null = null;
+  /** The helpers that may change files and are running now (see setPermissionMode). */
+  private activeWorkers = new Set<AgentSession>();
   private helperCounter = 0;
 
   private pushHelperEvent(event: AgentEvent): void {
@@ -809,6 +811,7 @@ export class AgentSession {
     const stopHelper = () => helper.cancel();
     if (signal?.aborted) return { ok: false, error: "The task was stopped." };
     signal?.addEventListener("abort", stopHelper);
+    if (write) this.activeWorkers.add(helper);
     let text = "";
     let toolCalls = 0;
     let success = false;
@@ -840,6 +843,7 @@ export class AgentSession {
       error = err?.message ?? String(err);
     } finally {
       signal?.removeEventListener("abort", stopHelper);
+      this.activeWorkers.delete(helper);
     }
     if (signal?.aborted) return { ok: false, error: "The task was stopped." };
     if (!success || !text.trim()) return { ok: false, error: `The helper did not finish: ${error || "it returned no answer"}.` };
@@ -888,6 +892,8 @@ export class AgentSession {
   /** Updates the permission policy in place — same in-place, between-tasks-only contract as setWorkspaceRoot. */
   setPermissionMode(mode: PermissionMode): void {
     this.permissions = new PermissionEngine(mode);
+    // A helper that may change files works under this session's mode, so a change reaches it at once.
+    for (const worker of this.activeWorkers) worker.setPermissionMode(mode);
   }
 
   /** Updates whether the next task's first turn gets held for approval before executing — same in-place, between-tasks-only contract as setWorkspaceRoot/setPermissionMode. */
