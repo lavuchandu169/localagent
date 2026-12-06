@@ -54,6 +54,7 @@ import { isProtectedPath } from "./protected.js";
 import { resolveWithinWorkspace } from "./workspacePath.js";
 import { applyOldStringReplace } from "./editResolution.js";
 import { withMemoryNotes } from "./memory.js";
+import { loadAgentRoles, roleListText, roleSystemPrompt } from "./agentRoles.js";
 import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, ungroundedWarning } from "./ungroundedPaths.js";
 
 export interface AgentSessionOptions {
@@ -75,6 +76,8 @@ export interface AgentSessionOptions {
   hasWorkspace?: boolean;
   /** The folder that holds saved memory (see memory.ts). Undefined turns the remember tool off. */
   memoryDir?: string;
+  /** The folder with the person's own helper roles (see agentRoles.ts). Undefined leaves only the built-in roles. */
+  agentsDir?: string;
   /** Saved notes for the system prompt, already formatted (formatMemoryForPrompt). Null or undefined: none. */
   memoryNotes?: string | null;
   model: string;
@@ -726,7 +729,15 @@ export class AgentSession {
    * read and search tools, so it can change nothing, run nothing, ask
    * for nothing, and start no helper of its own.
    */
-  private async runSubagent(task: string): Promise<{ ok: true; text: string; toolCalls: number } | { ok: false; error: string }> {
+  private async runSubagent(task: string, roleName?: string): Promise<{ ok: true; text: string; toolCalls: number } | { ok: false; error: string }> {
+    // A role is looked up before a helper is counted, so a wrong name costs nothing.
+    let systemPrompt = SUBAGENT_SYSTEM_PROMPT;
+    if (roleName) {
+      const roles = await loadAgentRoles(this.opts.agentsDir);
+      const role = roles.find((r) => r.name === roleName.trim().toLowerCase());
+      if (!role) return { ok: false, error: `There is no role "${roleName}". The roles are: ${roleListText(roles)}. Leave the role out for a plain research helper.` };
+      systemPrompt = roleSystemPrompt(SUBAGENT_SYSTEM_PROMPT, role);
+    }
     if (this.delegationsThisTask >= MAX_DELEGATIONS_PER_TASK) {
       return { ok: false, error: `The limit of ${MAX_DELEGATIONS_PER_TASK} helpers for one task is reached. Continue with what you have.` };
     }
@@ -738,7 +749,7 @@ export class AgentSession {
       provider: this.opts.provider,
       tools: readOnlyToolRegistry(),
       permissionMode: "PLAN",
-      systemPrompt: SUBAGENT_SYSTEM_PROMPT,
+      systemPrompt,
       maxTurns: SUBAGENT_MAX_TURNS,
       getHooks: this.opts.getHooks,
       contextWindowTokens: this.opts.contextWindowTokens,
@@ -1894,7 +1905,7 @@ export class AgentSession {
           getGithubToken: this.opts.getGithubToken,
           memoryDir: this.opts.memoryDir,
           hasWorkspace: this.hasChosenWorkspace(),
-          runSubagent: (task) => this.runSubagent(task),
+          runSubagent: (task, role) => this.runSubagent(task, role),
           log: (msg) => {
             /* forwarded via tool.result event below */
             void msg;

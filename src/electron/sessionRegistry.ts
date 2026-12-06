@@ -132,6 +132,7 @@ export interface SessionRegistry {
   hooksFilePath?: string;
   /** The user's own folder of saved memory (see memory.ts). Undefined turns memory off. */
   memoryDir?: string;
+  agentsDir?: string;
 }
 
 export function createSessionRegistry(
@@ -141,9 +142,10 @@ export function createSessionRegistry(
   commandRulesFilePath?: string,
   commandsDir?: string,
   hooksFilePath?: string,
-  memoryDir?: string
+  memoryDir?: string,
+  agentsDir?: string
 ): SessionRegistry {
-  return { sessions: new Map(), sessionsDir, cloudSync, onPendingApprovalsChanged, commandRulesFilePath, commandsDir, hooksFilePath, memoryDir };
+  return { sessions: new Map(), sessionsDir, cloudSync, onPendingApprovalsChanged, commandRulesFilePath, commandsDir, hooksFilePath, memoryDir, agentsDir };
 }
 
 /** Re-reads every live session's always-allowed commands from the rules file: after a rule is removed in settings, or after a session moves to another workspace. */
@@ -340,6 +342,7 @@ export async function startSession(
     // The small embedded models misuse extra planning tools; every other provider gets the task list and the helper.
     tools: defaultToolRegistry(deps.getExtraTools ?? (() => []), { taskList: config.provider.kind !== "embedded", delegate: config.provider.kind !== "embedded", webSearch: config.provider.kind !== "embedded", memory: registry.memoryDir !== undefined && config.provider.kind !== "embedded" }),
     memoryDir: registry.memoryDir,
+    agentsDir: registry.agentsDir,
     memoryNotes: registry.memoryDir ? formatMemoryForPrompt(await loadMemory(registry.memoryDir, hasWorkspace ? workspaceRoot : null)) : undefined,
     getGithubToken: deps.getGithubToken,
     permissionMode: config.mode,

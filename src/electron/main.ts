@@ -441,7 +441,9 @@ app.whenReady().then(async () => {
     path.join(os.homedir(), ".localagent", "commands"),
     // Also the user's own folder: a hook is a command that runs with no prompt.
     path.join(os.homedir(), ".localagent", "hooks.json"),
-    memoryDir
+    memoryDir,
+    // Also the user's own folder: a role is added to a helper's instructions as trusted text.
+    path.join(os.homedir(), ".localagent", "agents")
   );
 
   // Tracks the AbortController for whichever agent:start-session call is
