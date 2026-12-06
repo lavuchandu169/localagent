@@ -16,7 +16,7 @@ import type {
   ToolCall,
 } from "./types.js";
 import { ProviderChatError } from "./types.js";
-import { readOnlyToolRegistry, ToolRegistry } from "./toolRegistry.js";
+import { readOnlyToolRegistry, ToolRegistry, workerToolRegistry } from "./toolRegistry.js";
 import { PermissionEngine } from "./permissions.js";
 import { extractFilenameCandidates } from "./filenameCandidates.js";
 import {
@@ -227,6 +227,13 @@ const MAX_UNGROUNDED_NUDGES = 2;
 /** How many helpers one task may start. Each helper makes its own model calls, so this bounds the cost. */
 export const MAX_DELEGATIONS_PER_TASK = 3;
 const SUBAGENT_MAX_TURNS = 12;
+
+const WORKER_MAX_TURNS = 30;
+
+export const SUBAGENT_WORKER_PROMPT = `You are a helper for a coding agent. You were given one self-contained job on a local repository.
+You can read and search files, edit and delete files, and run commands. Every change goes through the same permission checks as the main agent, so it may ask the user first.
+Do the job with those tools, and keep to it: do not change files that the job does not need. Check your work when you can, for example by running the tests the job names.
+Then reply with a short summary as plain text: which files you changed and what you did, whether your check passed, and anything left undone. Your reply is all the main agent will see.`;
 
 export const SUBAGENT_SYSTEM_PROMPT = `You are a research helper for a coding agent. You were given one question about a local repository.
 You can only read and search files: read_file, list_directory, find_files, grep. You cannot change files or run commands.
@@ -719,54 +726,116 @@ export class AgentSession {
   }
 
   private delegationsThisTask = 0;
-  /** Events from a helper that the main loop passes on once the delegate_task call returns: its token use. */
+  /**
+   * Events from helpers that the main loop passes on while a delegate tool runs: token use, and, for a
+   * helper that may change files, its tool calls and approval requests, so the person can see them and
+   * answer them in the same window.
+   */
   private pendingSubagentEvents: AgentEvent[] = [];
+  private helperEventWake: (() => void) | null = null;
+  /** The helpers that may change files and are running now (see setPermissionMode). */
+  private activeWorkers = new Set<AgentSession>();
+  private helperCounter = 0;
+
+  private pushHelperEvent(event: AgentEvent): void {
+    this.pendingSubagentEvents.push(event);
+    const wake = this.helperEventWake;
+    this.helperEventWake = null;
+    wake?.();
+  }
+
+  /** Yields the helpers' events as they arrive, until the delegate tool call has finished. */
+  private async *pumpHelperEvents(running: Promise<unknown>): AsyncGenerator<AgentEvent> {
+    let settled = false;
+    const done = running.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      }
+    );
+    while (!settled) {
+      if (this.pendingSubagentEvents.length === 0) await Promise.race([done, new Promise<void>((resolve) => (this.helperEventWake = resolve))]);
+      yield* this.pendingSubagentEvents.splice(0);
+    }
+    yield* this.pendingSubagentEvents.splice(0);
+  }
 
   /**
-   * Runs one delegated question in a separate session with a fresh
-   * context, and returns its final answer. The helper shares this
-   * session's model and hooks. It runs in read-only mode with only the
-   * read and search tools, so it can change nothing, run nothing, ask
-   * for nothing, and start no helper of its own.
+   * Runs one delegated task in a separate session with a fresh context, and returns its final answer.
+   * The helper shares this session's model and hooks. A research helper runs in read-only mode with
+   * only the read and search tools. A helper with `write` set may also edit files and run commands,
+   * but only under this session's own permission mode: its approvals go to the same window, and it
+   * cannot start a helper of its own.
    */
-  private async runSubagent(task: string, roleName?: string): Promise<{ ok: true; text: string; toolCalls: number } | { ok: false; error: string }> {
+  private async runSubagent(task: string, roleName?: string, options: { write?: boolean } = {}): Promise<{ ok: true; text: string; toolCalls: number; changedFiles?: string[] } | { ok: false; error: string }> {
+    const write = options.write === true;
+    if (write && this.permissions.getMode() === "PLAN") {
+      return { ok: false, error: "Plan mode is on: no helper may change files. Describe the plan instead, or ask the user to leave plan mode." };
+    }
     // A role is looked up before a helper is counted, so a wrong name costs nothing.
-    let systemPrompt = SUBAGENT_SYSTEM_PROMPT;
+    let systemPrompt = write ? SUBAGENT_WORKER_PROMPT : SUBAGENT_SYSTEM_PROMPT;
     if (roleName) {
       const roles = await loadAgentRoles(this.opts.agentsDir);
       const role = roles.find((r) => r.name === roleName.trim().toLowerCase());
-      if (!role) return { ok: false, error: `There is no role "${roleName}". The roles are: ${roleListText(roles)}. Leave the role out for a plain research helper.` };
-      systemPrompt = roleSystemPrompt(SUBAGENT_SYSTEM_PROMPT, role);
+      if (!role) return { ok: false, error: `There is no role "${roleName}". The roles are: ${roleListText(roles)}. Leave the role out for a plain helper.` };
+      systemPrompt = roleSystemPrompt(systemPrompt, role, write);
     }
     if (this.delegationsThisTask >= MAX_DELEGATIONS_PER_TASK) {
       return { ok: false, error: `The limit of ${MAX_DELEGATIONS_PER_TASK} helpers for one task is reached. Continue with what you have.` };
     }
     this.delegationsThisTask++;
+    // The window finds a pending approval by the call's id, so a helper's ids get a prefix that no other call has.
+    const prefix = `helper${++this.helperCounter}:`;
+    const named = (call: ToolCall): ToolCall => ({ ...call, id: `${prefix}${call.id}` });
     const helper = new AgentSession({
       workspaceRoot: this.opts.workspaceRoot,
       hasWorkspace: this.opts.hasWorkspace,
       model: this.opts.model,
       provider: this.opts.provider,
-      tools: readOnlyToolRegistry(),
-      permissionMode: "PLAN",
+      tools: write ? workerToolRegistry() : readOnlyToolRegistry(),
+      permissionMode: write ? this.permissions.getMode() : "PLAN",
       systemPrompt,
-      maxTurns: SUBAGENT_MAX_TURNS,
+      maxTurns: write ? WORKER_MAX_TURNS : SUBAGENT_MAX_TURNS,
       getHooks: this.opts.getHooks,
       contextWindowTokens: this.opts.contextWindowTokens,
+      ...(write
+        ? {
+            onApprovalNeeded: (call: ToolCall) => (this.opts.onApprovalNeeded ? this.opts.onApprovalNeeded(named(call)) : Promise.resolve({ approved: false })),
+            onUnpromptedWrite: this.opts.onUnpromptedWrite,
+          }
+        : {}),
     });
     const signal = this.abortController?.signal;
     const stopHelper = () => helper.cancel();
     if (signal?.aborted) return { ok: false, error: "The task was stopped." };
     signal?.addEventListener("abort", stopHelper);
+    if (write) this.activeWorkers.add(helper);
     let text = "";
     let toolCalls = 0;
     let success = false;
     let error = "";
+    const changed = new Set<string>();
     try {
       for await (const event of helper.run(task)) {
-        if (event.type === "usage") this.pendingSubagentEvents.push(event);
-        else if (event.type === "tool.start") toolCalls++;
-        else if (event.type === "text") text = event.text;
+        if (event.type === "usage") this.pushHelperEvent(event);
+        else if (event.type === "tool.start") {
+          toolCalls++;
+          if (write) this.pushHelperEvent({ type: "tool.start", call: named(event.call), helper: true });
+        } else if (event.type === "permission.request" && write) {
+          if (event.decision === "ALLOW" && (event.call.name === "edit_file" || event.call.name === "delete_file")) this.appliedWriteWithoutPrompt = true;
+          this.pushHelperEvent({ ...event, call: named(event.call), helper: true });
+        } else if (event.type === "tool.result" && write) {
+          const path = event.call.arguments.path;
+          if (event.result.ok && (event.call.name === "edit_file" || event.call.name === "delete_file") && typeof path === "string") {
+            changed.add(path);
+            this.anyWriteSucceededThisTask = true;
+            this.writeSucceededSinceLastVerify = true;
+            this.groundedTextThisTask += `${JSON.stringify(path)}\n`;
+          }
+          this.pushHelperEvent({ type: "tool.result", call: named(event.call), result: event.result, helper: true });
+        } else if (event.type === "text") text = event.text;
         else if (event.type === "error") error = event.message;
         else if (event.type === "done") success = event.success;
       }
@@ -774,10 +843,11 @@ export class AgentSession {
       error = err?.message ?? String(err);
     } finally {
       signal?.removeEventListener("abort", stopHelper);
+      this.activeWorkers.delete(helper);
     }
     if (signal?.aborted) return { ok: false, error: "The task was stopped." };
     if (!success || !text.trim()) return { ok: false, error: `The helper did not finish: ${error || "it returned no answer"}.` };
-    return { ok: true, text: text.trim(), toolCalls };
+    return { ok: true, text: text.trim(), toolCalls, ...(write ? { changedFiles: [...changed].sort() } : {}) };
   }
 
   /** The user's hooks for the task that is running. Reloaded at the start of each task. */
@@ -822,6 +892,8 @@ export class AgentSession {
   /** Updates the permission policy in place — same in-place, between-tasks-only contract as setWorkspaceRoot. */
   setPermissionMode(mode: PermissionMode): void {
     this.permissions = new PermissionEngine(mode);
+    // A helper that may change files works under this session's mode, so a change reaches it at once.
+    for (const worker of this.activeWorkers) worker.setPermissionMode(mode);
   }
 
   /** Updates whether the next task's first turn gets held for approval before executing — same in-place, between-tasks-only contract as setWorkspaceRoot/setPermissionMode. */
@@ -1896,27 +1968,35 @@ export class AgentSession {
 
         this.state = "EXECUTING_TOOL";
         if (call.name === "delegate_task") yield { type: "status", message: "Starting a helper with a fresh context. It can only read and search files." };
+        if (call.name === "delegate_tasks") yield { type: "status", message: "Starting helpers that run at the same time. They can only read and search files." };
+        if (call.name === "delegate_work") yield { type: "status", message: "Starting a helper that may change files. Its changes ask for approval in the same way as mine." };
         this.modelToolCallsThisTask++;
         this.toolArgsTextThisTask += `${JSON.stringify(effectiveCall.arguments)}\n`;
         yield { type: "tool.start", call };
-        const result = await tool.execute(effectiveCall.arguments, {
+        const running = tool.execute(effectiveCall.arguments, {
           workspaceRoot: this.opts.workspaceRoot,
           maxResultChars: this.resultBudgetChars(),
           getGithubToken: this.opts.getGithubToken,
           memoryDir: this.opts.memoryDir,
           hasWorkspace: this.hasChosenWorkspace(),
-          runSubagent: (task, role) => this.runSubagent(task, role),
+          runSubagent: (task, role, options) => this.runSubagent(task, role, options),
           log: (msg) => {
             /* forwarded via tool.result event below */
             void msg;
           },
         });
-        // A helper's model calls cost tokens like any other: report them.
-        yield* this.pendingSubagentEvents.splice(0);
+        // A helper's model calls cost tokens like any other: report them. A helper that may change
+        // files also shows its calls and its approval requests, as they happen, so they can be answered.
+        yield* this.pumpHelperEvents(running);
+        const result = await running;
         yield { type: "tool.result", call, result };
         if (call.name === "run_command") this.lastCommandFailedThisTask = !result.ok;
         if (result.ok && call.name === "grep") this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
         if (result.ok && (call.name === "edit_file" || call.name === "delete_file")) this.groundedTextThisTask += `${JSON.stringify(effectiveCall.arguments.path ?? "")}\n`;
+        if (call.name === "delegate_work" && result.ok) {
+          const files = (result.output as { changedFiles?: string[] } | null)?.changedFiles ?? [];
+          yield { type: "status", message: `The helper finished. It changed ${files.length} ${files.length === 1 ? "file" : "files"}.` };
+        }
         if (call.name === "delegate_task" && result.ok) {
           const steps = (result.output as { toolCalls?: number } | null)?.toolCalls ?? 0;
           yield { type: "status", message: `The helper finished after ${steps} file ${steps === 1 ? "lookup" : "lookups"}.` };
