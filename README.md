@@ -262,6 +262,8 @@ Example: with a file `review.md` that contains `Review $ARGUMENTS for bugs. Do n
 For a broad search, the agent can give a question to a helper. Example: "find each place that calls `parse()` and tell me what it passes". The helper starts with an empty conversation, does the search, and gives back only its findings. This keeps the long search out of the main conversation, so the main conversation fills more slowly.
 
 - A helper can only read and search files in the workspace. It cannot change a file, run a command, use the network, or start a helper of its own.
+- A helper can have a role. The role changes how the helper reports. It does not give the helper more tools. The built-in roles are `planner` (gives a step-by-step plan for a change) and `reviewer` (gives bugs, security problems, and missing tests). The agent chooses a role when it starts a helper. Example: "ask a reviewer to check the new `parse()` code".
+- You can add your own roles. Put a Markdown file in the folder `~/.localagent/agents`. The file name is the role name (lower-case letters, digits, and hyphens). The text of the file is the brief for the helper, and its first line is the description. A file with the name of a built-in role replaces that role. The agent cannot write to this folder, and a cloned repository cannot supply a role.
 - A helper uses the same model as the session. Its token use is added to the session's total.
 - One task can start a maximum of 3 helpers.
 - Your [hooks](#hooks) also apply to the tool calls of a helper.

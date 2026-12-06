@@ -183,6 +183,7 @@ async function main() {
     model,
     provider,
     memoryDir,
+    agentsDir: path.join(os.homedir(), ".localagent", "agents"),
     memoryNotes: formatMemoryForPrompt(await loadMemory(memoryDir, workspaceRoot)),
     tools: defaultToolRegistry(undefined, { memory: !(provider instanceof EmbeddedLlamaProvider), taskList: !(provider instanceof EmbeddedLlamaProvider), delegate: !(provider instanceof EmbeddedLlamaProvider), webSearch: !(provider instanceof EmbeddedLlamaProvider) }),
     permissionMode: mode,

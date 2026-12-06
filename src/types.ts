@@ -43,7 +43,7 @@ export interface ToolContext {
   /** False when the session has no chosen workspace folder: notes then go to the user group. */
   hasWorkspace?: boolean;
   /** Runs a read-only helper with a fresh context and returns its final answer. Provided by AgentSession; only delegate_task uses it. */
-  runSubagent?: (task: string) => Promise<{ ok: true; text: string; toolCalls: number } | { ok: false; error: string }>;
+  runSubagent?: (task: string, role?: string) => Promise<{ ok: true; text: string; toolCalls: number } | { ok: false; error: string }>;
 }
 
 export interface Tool<TInput = any, TOutput = any> {
