@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.204 — 2026-12-06
+
+- Add memory between conversations: saved notes every new session starts with
+
 ## v0.1.0-beta.203 — 2026-12-01
 
 - Add @-mentions: type @ in the task box to send a file with the task
