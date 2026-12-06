@@ -10,6 +10,7 @@ import { webSearchTool } from "./tools/webSearch.js";
 import { findFilesTool } from "./tools/findFiles.js";
 import { updateTodosTool } from "./tools/updateTodos.js";
 import { delegateTaskTool } from "./tools/delegateTask.js";
+import { rememberTool } from "./tools/remember.js";
 
 export class ToolRegistry {
   private fixedTools = new Map<string, Tool>();
@@ -59,7 +60,7 @@ export class ToolRegistry {
 export function defaultToolRegistry(
   getExtraTools: () => Tool[] = () => [],
   /** taskList adds update_todos, delegate adds delegate_task and webSearch adds web_search. All three are off by default: an extra always-available tool misleads small local models (see the load_skill note below), so callers turn them on only for a capable model. */
-  options: { taskList?: boolean; delegate?: boolean; webSearch?: boolean } = {}
+  options: { taskList?: boolean; delegate?: boolean; webSearch?: boolean; memory?: boolean } = {}
 ): ToolRegistry {
   // Deliberately NOT registered here: a "load_skill" tool. Live-tested
   // regression (see toolRegistry.test.ts and tools/loadSkill.ts) — a 3B
@@ -70,7 +71,7 @@ export function defaultToolRegistry(
   // agent.ts's own dispatch-level fallback (its "unknown tool" branch),
   // never as a listed, choosable tool.
   return new ToolRegistry(
-    [readFileTool, listDirectoryTool, findFilesTool, grepTool, editFileTool, deleteFileTool, runCommandTool, fetchUrlTool, ...(options.taskList ? [updateTodosTool] : []), ...(options.delegate ? [delegateTaskTool] : []), ...(options.webSearch ? [webSearchTool] : [])],
+    [readFileTool, listDirectoryTool, findFilesTool, grepTool, editFileTool, deleteFileTool, runCommandTool, fetchUrlTool, ...(options.taskList ? [updateTodosTool] : []), ...(options.delegate ? [delegateTaskTool] : []), ...(options.webSearch ? [webSearchTool] : []), ...(options.memory ? [rememberTool] : [])],
     getExtraTools
   );
 }

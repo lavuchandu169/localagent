@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { AgentSession } from "./agent.js";
 import { defaultToolRegistry } from "./toolRegistry.js";
 import { resolveSlashCommand } from "./slashCommands.js";
+import { formatMemoryForPrompt, loadMemory } from "./memory.js";
 import { loadHooks } from "./hooks.js";
 import { OpenAICompatibleProvider } from "./providers/openaiCompatible.js";
 import { EmbeddedLlamaProvider, isDownloadHttpFailure } from "./providers/embeddedLlama.js";
@@ -98,7 +99,10 @@ async function main() {
   const typed = positional.join(" ");
   // A task that starts with "/name" is a command. Custom commands come
   // from the user's own folder, the same one the desktop app reads.
-  const resolved = typed ? await resolveSlashCommand(typed, path.join(os.homedir(), ".localagent", "commands")) : null;
+  // Saved memory is in the user's own folder too, and belongs to the workspace the run is for.
+  const memoryDir = path.join(os.homedir(), ".localagent", "memory");
+  const memoryRoot = path.resolve(args.workspace ?? process.cwd());
+  const resolved = typed ? await resolveSlashCommand(typed, path.join(os.homedir(), ".localagent", "commands"), { dir: memoryDir, workspaceRoot: memoryRoot }) : null;
   if (resolved?.kind === "message") {
     console.log(resolved.text);
     return;
@@ -178,7 +182,9 @@ async function main() {
     workspaceRoot,
     model,
     provider,
-    tools: defaultToolRegistry(undefined, { taskList: !(provider instanceof EmbeddedLlamaProvider), delegate: !(provider instanceof EmbeddedLlamaProvider), webSearch: !(provider instanceof EmbeddedLlamaProvider) }),
+    memoryDir,
+    memoryNotes: formatMemoryForPrompt(await loadMemory(memoryDir, workspaceRoot)),
+    tools: defaultToolRegistry(undefined, { memory: !(provider instanceof EmbeddedLlamaProvider), taskList: !(provider instanceof EmbeddedLlamaProvider), delegate: !(provider instanceof EmbeddedLlamaProvider), webSearch: !(provider instanceof EmbeddedLlamaProvider) }),
     permissionMode: mode,
     getHooks: () => loadHooks(path.join(os.homedir(), ".localagent", "hooks.json")),
     onApprovalNeeded: async (call: ToolCall) => {

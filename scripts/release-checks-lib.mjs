@@ -16,6 +16,7 @@ export function planSteps(options = {}) {
   steps.push({ id: "ui", name: "Interface smoothness (fake model)", cmd: "node", args: ["scripts/ui-smoothness-check.mjs"], needs: "electron-native", display: true });
   steps.push({ id: "a11y", name: "Accessibility (axe-core and keyboard)", cmd: "node", args: ["scripts/accessibility-check.mjs"], needs: "electron-native", display: true });
   steps.push({ id: "mentions", name: "@ file mentions (fake model, real window)", cmd: "node", args: ["scripts/mention-check.mjs"], needs: "electron-native", display: true });
+  steps.push({ id: "memory", name: "Saved memory (fake model, real window)", cmd: "node", args: ["scripts/memory-check.mjs"], needs: "electron-native", display: true });
   if (options.model) steps.push({ id: "window", name: `Real model in the real window (${options.model})`, cmd: "node", args: ["scripts/real-window-check.mjs", "--model", options.model], needs: "electron-native", display: true });
   if (options.evalTarget) steps.push({ id: "eval", name: `Real-model tasks (${options.evalTarget})`, cmd: "node", args: ["scripts/real-model-eval.mjs", options.evalTarget], needs: "node-native" });
   return steps;
@@ -45,7 +46,7 @@ export function missingPrerequisites(steps, have) {
   const notes = new Map();
   for (const step of steps) {
     if (step.display && !have.display) notes.set(step.id, "needs a screen (a desktop session), which this machine does not have");
-    else if ((step.id === "ui" || step.id === "window" || step.id === "mentions") && !have.playwright) notes.set(step.id, "needs playwright-core: npm install --no-save playwright-core axe-core");
+    else if ((step.id === "ui" || step.id === "window" || step.id === "mentions" || step.id === "memory") && !have.playwright) notes.set(step.id, "needs playwright-core: npm install --no-save playwright-core axe-core");
     else if ((step.id === "a11y" || step.id === "mentions") && (!have.playwright || !have.axe)) notes.set(step.id, "needs playwright-core and axe-core: npm install --no-save playwright-core axe-core");
     else if (step.id === "window" && !have.model) notes.set(step.id, "the model is not downloaded yet: start it once in the app");
   }

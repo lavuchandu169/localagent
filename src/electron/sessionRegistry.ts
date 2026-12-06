@@ -1,5 +1,6 @@
 import { loadHooks } from "../hooks.js";
 import { resolveSlashCommand } from "../slashCommands.js";
+import { formatMemoryForPrompt, loadMemory } from "../memory.js";
 import { addAllowedCommand, clearAllowedCommands, listAllowedCommands } from "../commandRules.js";
 import crypto from "node:crypto";
 import os from "node:os";
@@ -129,6 +130,8 @@ export interface SessionRegistry {
   commandsDir?: string;
   /** The user's own hook file (see hooks.ts). Undefined means no hooks. */
   hooksFilePath?: string;
+  /** The user's own folder of saved memory (see memory.ts). Undefined turns memory off. */
+  memoryDir?: string;
 }
 
 export function createSessionRegistry(
@@ -137,9 +140,10 @@ export function createSessionRegistry(
   onPendingApprovalsChanged?: () => void,
   commandRulesFilePath?: string,
   commandsDir?: string,
-  hooksFilePath?: string
+  hooksFilePath?: string,
+  memoryDir?: string
 ): SessionRegistry {
-  return { sessions: new Map(), sessionsDir, cloudSync, onPendingApprovalsChanged, commandRulesFilePath, commandsDir, hooksFilePath };
+  return { sessions: new Map(), sessionsDir, cloudSync, onPendingApprovalsChanged, commandRulesFilePath, commandsDir, hooksFilePath, memoryDir };
 }
 
 /** Re-reads every live session's always-allowed commands from the rules file: after a rule is removed in settings, or after a session moves to another workspace. */
@@ -334,7 +338,9 @@ export async function startSession(
             : config.provider.size,
     provider,
     // The small embedded models misuse extra planning tools; every other provider gets the task list and the helper.
-    tools: defaultToolRegistry(deps.getExtraTools ?? (() => []), { taskList: config.provider.kind !== "embedded", delegate: config.provider.kind !== "embedded", webSearch: config.provider.kind !== "embedded" }),
+    tools: defaultToolRegistry(deps.getExtraTools ?? (() => []), { taskList: config.provider.kind !== "embedded", delegate: config.provider.kind !== "embedded", webSearch: config.provider.kind !== "embedded", memory: registry.memoryDir !== undefined && config.provider.kind !== "embedded" }),
+    memoryDir: registry.memoryDir,
+    memoryNotes: registry.memoryDir ? formatMemoryForPrompt(await loadMemory(registry.memoryDir, hasWorkspace ? workspaceRoot : null)) : undefined,
     getGithubToken: deps.getGithubToken,
     permissionMode: config.mode,
     initialMessages: deps.resume?.initialMessages,
@@ -433,6 +439,11 @@ export function updateLiveSessionSettings(
     entry.session.setWorkspaceRoot(updates.workspaceRoot, true);
     // The new workspace has its own always-allowed commands.
     void reloadCommandRules(registry).catch(() => {});
+    // And its own project notes.
+    if (registry.memoryDir) {
+      const memoryDir = registry.memoryDir;
+      void loadMemory(memoryDir, updates.workspaceRoot).then((m) => entry.session.setMemoryNotes(formatMemoryForPrompt(m))).catch(() => {});
+    }
   }
   if (updates.mode !== undefined) entry.session.setPermissionMode(updates.mode);
   if (updates.planFirst !== undefined) entry.session.setPlanFirst(updates.planFirst);
@@ -758,7 +769,7 @@ async function doRunTask(
     // both would just save the same final state twice.
     // A task that starts with "/name" is a command: it is handled here
     // and only an expanded custom command ever reaches the model.
-    const resolved = await resolveSlashCommand(task, registry.commandsDir);
+    const resolved = await resolveSlashCommand(task, registry.commandsDir, registry.memoryDir ? { dir: registry.memoryDir, workspaceRoot: entry.session.hasChosenWorkspace() ? entry.session.getWorkspaceRoot() : null } : undefined);
     const events: AsyncIterable<AgentEvent> =
       resolved.kind === "compact"
         ? entry.session.compactNow()

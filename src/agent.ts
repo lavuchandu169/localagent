@@ -53,6 +53,7 @@ import { detectVerifyCommand, KNOWN_VERIFY_COMMANDS } from "./verifyCommand.js";
 import { isProtectedPath } from "./protected.js";
 import { resolveWithinWorkspace } from "./workspacePath.js";
 import { applyOldStringReplace } from "./editResolution.js";
+import { withMemoryNotes } from "./memory.js";
 import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, ungroundedWarning } from "./ungroundedPaths.js";
 
 export interface AgentSessionOptions {
@@ -72,6 +73,10 @@ export interface AgentSessionOptions {
    * embeddedLlama.ts) that doesn't reliably follow it.
    */
   hasWorkspace?: boolean;
+  /** The folder that holds saved memory (see memory.ts). Undefined turns the remember tool off. */
+  memoryDir?: string;
+  /** Saved notes for the system prompt, already formatted (formatMemoryForPrompt). Null or undefined: none. */
+  memoryNotes?: string | null;
   model: string;
   provider: ModelProvider;
   tools: ToolRegistry;
@@ -536,6 +541,16 @@ export class AgentSession {
     }
     if (opts.initialCheckpointHash) this.checkpointHash = opts.initialCheckpointHash;
     this.setAllowedCommands(opts.allowedCommands ?? []);
+    // A resumed session keeps its old system prompt, so the notes are refreshed here too: a note saved in another session shows up.
+    if (opts.memoryNotes !== undefined) this.setMemoryNotes(opts.memoryNotes);
+  }
+
+  /** Puts the saved notes in the system prompt, or removes them with null. Also called when the session moves to another workspace, whose project notes differ. */
+  setMemoryNotes(notes: string | null): void {
+    this.opts.memoryNotes = notes;
+    const system = this.messages[0];
+    if (!system || system.role !== "system" || typeof system.content !== "string") return;
+    system.content = withMemoryNotes(system.content, notes, PROJECT_INSTRUCTIONS_HEADER);
   }
 
   /** History length at the last failed compaction: no retry until the history has grown past it by a few messages. */
@@ -1228,7 +1243,7 @@ export class AgentSession {
 
     this.state = "EXECUTING_TOOL";
     yield { type: "tool.start", call };
-    const result = await tool.execute(call.arguments, { workspaceRoot: this.opts.workspaceRoot, maxResultChars: this.resultBudgetChars(), log: () => {}, getGithubToken: this.opts.getGithubToken });
+    const result = await tool.execute(call.arguments, { workspaceRoot: this.opts.workspaceRoot, maxResultChars: this.resultBudgetChars(), log: () => {}, getGithubToken: this.opts.getGithubToken, memoryDir: this.opts.memoryDir, hasWorkspace: this.hasChosenWorkspace() });
     yield { type: "tool.result", call, result };
     if (call.name === "run_command") this.lastCommandFailedThisTask = !result.ok;
     const hookNotes = await runAfterHooks(this.hooks, call, result, this.opts.workspaceRoot, { signal: this.abortController?.signal });
@@ -1675,7 +1690,8 @@ export class AgentSession {
         // list_directory, grep) still work: they're harmless without a
         // real project root and the demo UI already relies on them
         // (e.g. list_directory) answering fine with no workspace selected.
-        if (tool.permission !== "READ" && this.opts.hasWorkspace === false) {
+        // "remember" writes only the person's own memory folder, not the workspace, so it works in a chat-only session too. It still asks first.
+        if (tool.permission !== "READ" && call.name !== "remember" && this.opts.hasWorkspace === false) {
           yield { type: "permission.request", call, decision: "DENY" };
           this.messages.push({
             role: "tool",
@@ -1876,6 +1892,8 @@ export class AgentSession {
           workspaceRoot: this.opts.workspaceRoot,
           maxResultChars: this.resultBudgetChars(),
           getGithubToken: this.opts.getGithubToken,
+          memoryDir: this.opts.memoryDir,
+          hasWorkspace: this.hasChosenWorkspace(),
           runSubagent: (task) => this.runSubagent(task),
           log: (msg) => {
             /* forwarded via tool.result event below */

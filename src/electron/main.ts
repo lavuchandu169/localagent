@@ -411,6 +411,12 @@ app.whenReady().then(async () => {
     broadcastToAllWindows("agent:cloud-sync-scope-warning");
   }
 
+  // The user's own folder: saved notes are trusted text in every session, so a workspace must not supply
+  // them. LOCALAGENT_MEMORY_DIR moves the folder, so a check can run the real app without touching the
+  // real notes (a changed HOME would trigger a keychain dialog). The agent's file tools must not write it.
+  const memoryDir = process.env.LOCALAGENT_MEMORY_DIR?.trim() || path.join(os.homedir(), ".localagent", "memory");
+  registerProtectedConfigRoot(memoryDir);
+
   const registry = createSessionRegistry(
     sessionsDir,
     {
@@ -434,7 +440,8 @@ app.whenReady().then(async () => {
     // The user's own folder, never the workspace: a command's text is sent as the user's request.
     path.join(os.homedir(), ".localagent", "commands"),
     // Also the user's own folder: a hook is a command that runs with no prompt.
-    path.join(os.homedir(), ".localagent", "hooks.json")
+    path.join(os.homedir(), ".localagent", "hooks.json"),
+    memoryDir
   );
 
   // Tracks the AbortController for whichever agent:start-session call is
