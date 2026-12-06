@@ -1582,9 +1582,12 @@ function renderEvent(event: AgentEvent): void {
       // or proceeding to tool.start — instead of a tool.start-only count
       // that silently misaligns position whenever an earlier call never
       // reached tool.start at all.
-      const building = streamingToolCards[toolCallsSeenThisTurn];
-      toolCallsSeenThisTurn++;
-      if (building) building.remove();
+      // A helper's request is not one of this turn's own calls, so it must not retire one of their cards.
+      if (!event.helper) {
+        const building = streamingToolCards[toolCallsSeenThisTurn];
+        toolCallsSeenThisTurn++;
+        if (building) building.remove();
+      }
       const hasDiff = !!event.diff && event.diff.length > 0;
       if (event.decision !== "ASK" && !hasDiff) {
         // The task list changes nothing, so a permission line for it is only noise.

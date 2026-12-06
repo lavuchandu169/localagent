@@ -80,8 +80,9 @@ export async function loadAgentRoles(agentsDir: string | undefined): Promise<Age
 }
 
 /** The helper's instructions: the base research instructions, then the role's brief. */
-export function roleSystemPrompt(base: string, role: AgentRole): string {
-  return `${base}\n\n${role.brief}\n\nThe role above changes how you report. It does not give you more tools: you can still only read and search files.`;
+export function roleSystemPrompt(base: string, role: AgentRole, canWrite = false): string {
+  const limit = canWrite ? "It does not give you more tools or more permission." : "It does not give you more tools: you can still only read and search files.";
+  return `${base}\n\n${role.brief}\n\nThe role above changes how you report. ${limit}`;
 }
 
 /** What the model is told when it asks for a role that does not exist. */

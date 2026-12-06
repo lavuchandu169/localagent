@@ -9,7 +9,7 @@ import { fetchUrlTool } from "./tools/fetchUrl.js";
 import { webSearchTool } from "./tools/webSearch.js";
 import { findFilesTool } from "./tools/findFiles.js";
 import { updateTodosTool } from "./tools/updateTodos.js";
-import { delegateTaskTool } from "./tools/delegateTask.js";
+import { delegateTaskTool, delegateTasksTool, delegateWorkTool } from "./tools/delegateTask.js";
 import { rememberTool } from "./tools/remember.js";
 
 export class ToolRegistry {
@@ -71,9 +71,14 @@ export function defaultToolRegistry(
   // agent.ts's own dispatch-level fallback (its "unknown tool" branch),
   // never as a listed, choosable tool.
   return new ToolRegistry(
-    [readFileTool, listDirectoryTool, findFilesTool, grepTool, editFileTool, deleteFileTool, runCommandTool, fetchUrlTool, ...(options.taskList ? [updateTodosTool] : []), ...(options.delegate ? [delegateTaskTool] : []), ...(options.webSearch ? [webSearchTool] : []), ...(options.memory ? [rememberTool] : [])],
+    [readFileTool, listDirectoryTool, findFilesTool, grepTool, editFileTool, deleteFileTool, runCommandTool, fetchUrlTool, ...(options.taskList ? [updateTodosTool] : []), ...(options.delegate ? [delegateTaskTool, delegateTasksTool, delegateWorkTool] : []), ...(options.webSearch ? [webSearchTool] : []), ...(options.memory ? [rememberTool] : [])],
     getExtraTools
   );
+}
+
+/** The tools a helper that may change files gets: read, search, edit, delete and run a command. No network, no memory, no MCP tools, and no helpers of its own. */
+export function workerToolRegistry(): ToolRegistry {
+  return new ToolRegistry([readFileTool, listDirectoryTool, findFilesTool, grepTool, editFileTool, deleteFileTool, runCommandTool]);
 }
 
 /** The tools a delegated helper gets: reading and searching the workspace, nothing that changes it, runs a command, uses the network, or delegates again. */

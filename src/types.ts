@@ -43,7 +43,7 @@ export interface ToolContext {
   /** False when the session has no chosen workspace folder: notes then go to the user group. */
   hasWorkspace?: boolean;
   /** Runs a read-only helper with a fresh context and returns its final answer. Provided by AgentSession; only delegate_task uses it. */
-  runSubagent?: (task: string, role?: string) => Promise<{ ok: true; text: string; toolCalls: number } | { ok: false; error: string }>;
+  runSubagent?: (task: string, role?: string, options?: { write?: boolean }) => Promise<{ ok: true; text: string; toolCalls: number; changedFiles?: string[] } | { ok: false; error: string }>;
 }
 
 export interface Tool<TInput = any, TOutput = any> {
@@ -209,11 +209,12 @@ export type AgentEvent =
   | { type: "status"; message: string }
   | { type: "text"; text: string }
   | { type: "text.delta"; text: string }
-  | { type: "tool.start"; call: ToolCall }
+  /** `helper` is set on an event that a helper session produced, so the window does not count it among the main agent's own tool calls. */
+  | { type: "tool.start"; call: ToolCall; helper?: boolean }
   | { type: "tool_call.start"; index: number; name: string }
   | { type: "tool_call.delta"; index: number; argumentsDelta: string }
-  | { type: "tool.result"; call: ToolCall; result: ToolResult }
-  | { type: "permission.request"; call: ToolCall; decision: PermissionDecision; diff?: Change[]; /** True when approving this call may also be remembered for the workspace. */ canRemember?: boolean }
+  | { type: "tool.result"; call: ToolCall; result: ToolResult; helper?: boolean }
+  | { type: "permission.request"; call: ToolCall; decision: PermissionDecision; diff?: Change[]; /** True when approving this call may also be remembered for the workspace. */ canRemember?: boolean; helper?: boolean }
   | { type: "checkpoint.created"; checkpointHash: string }
   | { type: "plan.proposed"; plan: ProposedPlan }
   /** One real API call's token cost, whenever the provider's response reports it — see ChatResponse.usage. Carries `model` since a single session's cost depends on which Claude model actually served each turn. */

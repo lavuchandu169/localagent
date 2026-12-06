@@ -12,6 +12,8 @@ const PHRASES: Record<string, { running: string; done: string; field: string }> 
   fetch_url: { running: "Fetching", done: "Fetched", field: "url" },
   web_search: { running: "Searching the web for", done: "Searched the web for", field: "query" },
   delegate_task: { running: "Researching", done: "Researched", field: "task" },
+  delegate_tasks: { running: "Researching in parallel", done: "Researched in parallel", field: "tasks" },
+  delegate_work: { running: "Handing off", done: "Handed off", field: "task" },
   remember: { running: "Remembering", done: "Remembered", field: "fact" },
 };
 
@@ -55,6 +57,7 @@ export function summarizeToolCall(name: string, args: Record<string, unknown>, d
   if (phrase) {
     const value = args[phrase.field];
     let detail = typeof value === "string" && value.trim() ? shorten(value) : "";
+    if (name === "delegate_tasks" && Array.isArray(value)) detail = `${value.length} ${value.length === 1 ? "question" : "questions"}`;
     if (name === "list_directory" && (detail === "" || detail === "." || detail === "./")) detail = "the workspace folder";
     const verb = done ? phrase.done : phrase.running;
     return detail ? `${verb} ${detail}` : verb;
