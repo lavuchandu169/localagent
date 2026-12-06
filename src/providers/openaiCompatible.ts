@@ -3,7 +3,7 @@ import type { ChatMessage, ChatRequest, ChatResponse, HealthCheckResult, ModelIn
 import { ProviderChatError } from "../types.js";
 import { formatTextAttachment } from "../attachmentFormat.js";
 import { parseSseLines } from "./sseLines.js";
-import { wrapNonProviderError } from "./providerErrors.js";
+import { plainProviderMessage, wrapNonProviderError } from "./providerErrors.js";
 
 /** Correctness audit finding (FreeLLMAPI Medium #4): an OpenAI-shape error
  * body is almost always JSON with a real, human-readable message buried
@@ -19,7 +19,7 @@ export function formatErrorMessage(status: number, text: string): string {
     const parsed = JSON.parse(text);
     const message = parsed?.error?.message ?? parsed?.message;
     if (typeof message === "string" && message.length > 0) {
-      return `Provider error ${status}: ${message}`;
+      return `Provider error ${status}: ${plainProviderMessage(message, status)}`;
     }
   } catch {
     // Not JSON — fall through to the raw text below.

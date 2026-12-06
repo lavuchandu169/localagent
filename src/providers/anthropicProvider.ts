@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { ChatMessage, ChatRequest, ChatResponse, HealthCheckResult, ModelInfo, ModelProvider, StreamEvent, ToolCall } from "../types.js";
 import { ProviderChatError } from "../types.js";
 import { formatTextAttachment } from "../attachmentFormat.js";
+import { plainProviderMessage } from "./providerErrors.js";
 
 const DEFAULT_MODEL_ID = "claude-sonnet-5";
 
@@ -173,7 +174,7 @@ export class AnthropicProvider implements ModelProvider {
     } catch (err: any) {
       if (err instanceof ProviderChatError) throw err;
       const status = typeof err?.status === "number" ? err.status : undefined;
-      throw new ProviderChatError(err instanceof Error ? err.message : String(err), {
+      throw new ProviderChatError(plainProviderMessage(err instanceof Error ? err.message : String(err), status), {
         status,
         retryable: status === 429,
       });
@@ -223,7 +224,7 @@ export class AnthropicProvider implements ModelProvider {
     } catch (err: any) {
       if (err instanceof ProviderChatError) throw err;
       const status = typeof err?.status === "number" ? err.status : undefined;
-      throw new ProviderChatError(err instanceof Error ? err.message : String(err), {
+      throw new ProviderChatError(plainProviderMessage(err instanceof Error ? err.message : String(err), status), {
         status,
         retryable: status === 429,
       });
