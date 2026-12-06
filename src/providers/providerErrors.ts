@@ -24,5 +24,21 @@ import { ProviderChatError } from "../types.js";
  */
 export function wrapNonProviderError(err: unknown): never {
   if (err instanceof ProviderChatError) throw err;
-  throw new ProviderChatError(err instanceof Error ? err.message : String(err), { retryable: false });
+  const message = err instanceof Error ? err.message : String(err);
+  throw new ProviderChatError(plainProviderMessage(message), { retryable: false });
+}
+
+/**
+ * Says a raw provider failure in plain words when it is one a new user meets first: a missing or wrong
+ * API key. The Anthropic SDK throws "Could not resolve authentication method..." when no key is set,
+ * which tells a person nothing. Other messages pass through unchanged, so no detail is lost.
+ */
+export function plainProviderMessage(message: string, status?: number): string {
+  if (/could not resolve authentication method|no api key|api key (is )?(missing|required|not set)/i.test(message)) {
+    return "No API key is set for this provider. Open Settings, choose the provider, and paste your key. (Or pick a local model, which needs no key.)";
+  }
+  if (status === 401 || /invalid x-api-key|incorrect api key|invalid api key|authentication_error/i.test(message)) {
+    return `The provider did not accept your API key. Open Settings and check that the key is correct and still active. (${message})`;
+  }
+  return message;
 }

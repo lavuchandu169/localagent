@@ -193,6 +193,7 @@ The prebuilt installers include GPU acceleration: Vulkan for NVIDIA, AMD, and In
 Put a file named `AGENTS.md` in the root of your workspace. Write the standing rules for that project in it: the test command, the code style, the folders the agent must not change. The agent loads this file one time in each session, before the first task. This works in the CLI and in the desktop app.
 
 - If there is no `AGENTS.md`, the agent uses `CLAUDE.md` instead.
+- If there is no `CLAUDE.md` either, the agent uses the Cursor rules of the project: the file `.cursorrules`, or else the files `.md` and `.mdc` in the folder `.cursor/rules`. The agent removes the settings block at the top of each `.mdc` file, because that block is for Cursor. This lets you move a project from Cursor with no change.
 - The agent asks for your approval before it loads the file, and it shows you the full text. A repository that you cloned controls this file, so read it before you approve. If you reject it, the agent does not see the text, and it does not ask again in that session.
 - The agent sees a maximum of 6,000 characters. Keep the file short.
 - The approved text becomes a part of the system prompt, after the rules of the app.

@@ -13,8 +13,15 @@ const execFileAsync = promisify(execFile);
  */
 const NO_LINE_ENDING_CONVERSION = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
 
+/**
+ * A repository's own config can set core.fsmonitor to a program, and git runs it during ordinary
+ * commands such as status. A cloned repo must not get to run a program just because a checkpoint was
+ * taken, so every checkpoint git call switches it off (the same fix as the @-mention file list).
+ */
+const NO_REPO_PROGRAMS = ["-c", "core.fsmonitor=false"];
+
 async function runGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
-  const { stdout } = await execFileAsync("git", [...NO_LINE_ENDING_CONVERSION, ...args], { cwd, env });
+  const { stdout } = await execFileAsync("git", [...NO_REPO_PROGRAMS, ...NO_LINE_ENDING_CONVERSION, ...args], { cwd, env });
   return stdout;
 }
 

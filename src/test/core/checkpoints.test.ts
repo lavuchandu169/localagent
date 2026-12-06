@@ -222,5 +222,23 @@ console.log("\nrevertToCheckpoint with core.autocrlf=true (the Windows default):
   await fs.rm(repo, { recursive: true, force: true });
 }
 
+if (process.platform !== "win32") {
+  console.log("\nA program named in the repository's own config is not run:");
+  const repo = await makeRepo();
+  await fs.writeFile(path.join(repo, "a.txt"), "one\n");
+  await git(repo, ["add", "a.txt"]);
+  await git(repo, ["commit", "-q", "-m", "first"]);
+  const hook = path.join(repo, "..", `fsmonitor-hook-${path.basename(repo)}.sh`);
+  const marker = `${hook}.ran`;
+  await fs.writeFile(hook, `#!/bin/sh\ntouch "${marker}"\nexit 0\n`, { mode: 0o755 });
+  await git(repo, ["config", "core.fsmonitor", hook]);
+  await fs.writeFile(path.join(repo, "a.txt"), "two\n");
+  const checkpoint = await createCheckpoint(repo);
+  check("a checkpoint is still made", checkpoint !== null);
+  check("the fsmonitor program was not run", !(await fs.stat(marker).then(() => true, () => false)));
+  await fs.rm(repo, { recursive: true, force: true });
+  await fs.rm(hook, { force: true });
+}
+
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

@@ -269,8 +269,49 @@ export function discoverUserSkills(workspaceRoot: string): Promise<SkillMetadata
  * no skill directory may use it (see readSkillDirectory). */
 export const PROJECT_INSTRUCTIONS_ID = "project-instructions";
 
-/** Checked in this order; the first usable file wins. */
-const PROJECT_INSTRUCTION_FILENAMES = ["AGENTS.md", "CLAUDE.md"];
+/** Checked in this order; the first usable file wins. ".cursorrules" is Cursor's file, read so a project moves over unchanged. */
+const PROJECT_INSTRUCTION_FILENAMES = ["AGENTS.md", "CLAUDE.md", ".cursorrules"];
+
+/** Cursor's newer layout: one rule per file in .cursor/rules. Read last, after the files above. */
+const CURSOR_RULES_DIR = path.join(".cursor", "rules");
+const MAX_CURSOR_RULES_CHARS = 40_000;
+
+/** A .mdc rule starts with a YAML block (description, globs, alwaysApply). It is for Cursor, not for the model. */
+function stripFrontmatter(text: string): string {
+  const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(text);
+  return match ? text.slice(match[0].length) : text;
+}
+
+/** The rules in .cursor/rules joined into one text, or null. Symlinks are not followed. Never throws. */
+async function readCursorRules(workspaceRoot: string): Promise<string | null> {
+  const dir = path.join(workspaceRoot, CURSOR_RULES_DIR);
+  let names: string[];
+  try {
+    const stat = await fs.lstat(dir);
+    if (!stat.isDirectory()) return null;
+    names = (await fs.readdir(dir)).filter((n) => /\.(mdc|md)$/i.test(n)).sort();
+  } catch {
+    return null;
+  }
+  const parts: string[] = [];
+  let total = 0;
+  for (const name of names) {
+    try {
+      const file = path.join(dir, name);
+      const stat = await fs.lstat(file);
+      if (!stat.isFile()) continue;
+      const raw = await fs.readFile(file, "utf8");
+      const body = stripFrontmatter(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw).trim();
+      if (!body) continue;
+      if (total + body.length > MAX_CURSOR_RULES_CHARS) break;
+      total += body.length;
+      parts.push(`### ${name}\n\n${body}`);
+    } catch {
+      continue;
+    }
+  }
+  return parts.length > 0 ? parts.join("\n\n") : null;
+}
 
 /**
  * Reads the workspace's standing instruction file, if it has one, as a
@@ -305,6 +346,17 @@ export async function discoverProjectInstructions(workspaceRoot: string): Promis
       description: `This workspace's standing instructions, from ${filename}.`,
       triggers: [],
       body,
+      source: "user",
+    };
+  }
+  const cursorRules = await readCursorRules(workspaceRoot);
+  if (cursorRules) {
+    return {
+      id: PROJECT_INSTRUCTIONS_ID,
+      name: CURSOR_RULES_DIR.replace(/\\/g, "/"),
+      description: `This workspace's standing instructions, from ${CURSOR_RULES_DIR.replace(/\\/g, "/")}.`,
+      triggers: [],
+      body: cursorRules,
       source: "user",
     };
   }
