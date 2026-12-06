@@ -340,6 +340,9 @@ const SHELL_FENCE_LANGUAGES = new Set(["bash", "sh", "shell", "zsh", "console", 
  * consumes one of the existing per-task maxTurns slots regardless. */
 const MAX_CORRECTIVE_NUDGE_ATTEMPTS = 3;
 
+/** Said when the task needs files written but no folder is open, which a model cannot fix by trying again. */
+export const NO_FOLDER_NOTE = "No folder is open, so I could not create or change any files. Choose a folder at the top of the composer, then send the task again.";
+
 /** Escalates in directness with each attempt — a flat, identically-worded
  * repeat didn't read as urgent (or even as a correction at all) to a
  * model that just ignored the first one. */
@@ -479,6 +482,8 @@ export class AgentSession {
   private writeSucceededSinceLastVerify = false;
   /** How many corrective nudges (see the "final" branch in run()) have fired this task — reset to 0 at the start of every run() call. Capped at MAX_CORRECTIVE_NUDGE_ATTEMPTS so a model that ignores every attempt doesn't loop forever; verified live that a single nudge isn't always enough for a smaller/more reluctant model, which can apologize in prose right back instead of complying the first time but still comply on a later attempt. */
   private correctiveNudgeAttemptsThisTask = 0;
+  /** Set when a write was refused this task because no folder is open (see the refusal in executeToolCall). */
+  private noFolderRefusedThisTask = false;
   /** One retry of an empty reply for each task. */
   private emptyReplyRetriedThisTask = false;
   /** Tool calls that the model itself made in this task and that ran. */
@@ -1361,6 +1366,7 @@ export class AgentSession {
     this.anyWriteSucceededThisTask = false;
     this.writeSucceededSinceLastVerify = false;
     this.correctiveNudgeAttemptsThisTask = 0;
+    this.noFolderRefusedThisTask = false;
     this.emptyReplyRetriedThisTask = false;
     this.modelToolCallsThisTask = 0;
     this.ungroundedNudgesThisTask = 0;
@@ -1665,6 +1671,7 @@ export class AgentSession {
     // (e.g. list_directory) answering fine with no workspace selected.
     // "remember" writes only the person's own memory folder, not the workspace, so it works in a chat-only session too. It still asks first.
     if (tool.permission !== "READ" && call.name !== "remember" && this.opts.hasWorkspace === false) {
+      this.noFolderRefusedThisTask = true;
       yield { type: "permission.request", call, decision: "DENY" };
       this.messages.push({
         role: "tool",
@@ -2017,7 +2024,11 @@ export class AgentSession {
       }
     }
 
+    // With no folder open every write is refused, so asking the model to try again cannot work. The
+    // person is told the real reason instead (below, after the answer is shown).
+    const needsFolder = this.opts.hasWorkspace === false && taskImpliesCreation(task) && (this.noFolderRefusedThisTask || containsFencedCode(turn.content));
     if (
+      !needsFolder &&
       this.correctiveNudgeAttemptsThisTask < MAX_CORRECTIVE_NUDGE_ATTEMPTS &&
       !this.wroteThisTask &&
       taskImpliesCreation(task) &&
@@ -2037,6 +2048,7 @@ export class AgentSession {
 
     this.messages.push({ role: "assistant", content: turn.content });
     yield { type: "text", text: turn.content };
+    if (needsFolder) yield { type: "status", message: NO_FOLDER_NOTE };
 
     // The checks above ran out and the answer still names files that do not exist: show the
     // answer, but say plainly that it may be guessing, so nobody builds on invented file names.
@@ -2064,6 +2076,10 @@ export class AgentSession {
     // didn't actually do what it claimed — verified live: a small model
     // can apologize in prose right back instead of complying, and that
     // used to still report success:true with nothing ever written.
+    if (needsFolder && this.noFolderRefusedThisTask) {
+      yield { type: "done", success: false, summary: `Nothing was changed. ${NO_FOLDER_NOTE}` };
+      return "end";
+    }
     const nudgeFailedToProduceAWrite = this.correctiveNudgeAttemptsThisTask > 0 && !this.anyWriteSucceededThisTask;
     yield nudgeFailedToProduceAWrite
       ? {
