@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.206 — 2026-12-06
+
+- Add named helper roles: planner, reviewer, and your own in ~/.localagent/agents
+
 ## v0.1.0-beta.205 — 2026-12-06
 
 - Read Cursor rules, say missing-key errors in plain words, and stop checkpoint git running repo programs
