@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { addFact, formatMemoryList, loadMemory, removeFactByNumber } from "./memory.js";
 
 /**
  * Slash commands: a task that starts with "/name" is handled before it
@@ -17,6 +18,9 @@ const MAX_TEMPLATE_CHARS = 20_000;
 const BUILTIN_COMMANDS: { name: string; description: string }[] = [
   { name: "compact", description: "Summarise the older part of this conversation to free up context" },
   { name: "help", description: "List the available commands" },
+  { name: "memory", description: "Show what is saved in memory" },
+  { name: "remember", description: "Save a note for every later conversation (--user for a note about you, in every project)" },
+  { name: "forget", description: "Remove a saved note by its number (see /memory)" },
 ];
 
 export interface CustomCommand {
@@ -100,11 +104,35 @@ function helpText(custom: CustomCommand[], commandsDir: string | undefined): str
   return lines.join("\n");
 }
 
+/** Where saved memory lives, and which project it is for. workspaceRoot is null when the person chose no folder. */
+export interface MemoryContext {
+  dir: string;
+  workspaceRoot: string | null;
+}
+
+/** /memory, /remember and /forget. The person types these, so no approval is asked: they are the person's own words. */
+async function memoryCommand(name: "memory" | "remember" | "forget", args: string, memory: MemoryContext | undefined): Promise<string> {
+  if (!memory) return "Memory is not available here.";
+  if (name === "memory") return formatMemoryList(await loadMemory(memory.dir, memory.workspaceRoot));
+  if (name === "remember") {
+    const forUser = /^--user\s+/.test(args);
+    const fact = forUser ? args.replace(/^--user\s+/, "") : args;
+    if (!fact.trim()) return "Type /remember and a note, for example: `/remember the test command is pnpm test`. Add `--user` for a note about you that applies to every project.";
+    const result = await addFact(memory.dir, forUser ? "user" : "project", memory.workspaceRoot, fact);
+    return result.ok ? `Saved. I will remember this in later conversations${forUser || memory.workspaceRoot === null ? "" : " in this project"}. Type \`/memory\` to see all notes.` : result.error;
+  }
+  const number = Number(args.trim());
+  if (!args.trim() || !Number.isInteger(number)) return "Type /forget and the number of a note. Type `/memory` to see the numbers.";
+  const result = await removeFactByNumber(memory.dir, memory.workspaceRoot, number);
+  return result.ok ? `Removed: ${result.removed}` : result.error;
+}
+
 /** Decides what a typed task means. Text that is not a command comes back unchanged. */
-export async function resolveSlashCommand(text: string, commandsDir: string | undefined): Promise<SlashResolution> {
+export async function resolveSlashCommand(text: string, commandsDir: string | undefined, memory?: MemoryContext): Promise<SlashResolution> {
   const parsed = parseSlashCommand(text);
   if (!parsed) return { kind: "task", task: text };
   if (parsed.name === "compact") return { kind: "compact" };
+  if (parsed.name === "memory" || parsed.name === "remember" || parsed.name === "forget") return { kind: "message", text: await memoryCommand(parsed.name, parsed.args, memory) };
   const custom = await loadCustomCommands(commandsDir);
   if (parsed.name === "help") return { kind: "message", text: helpText(custom, commandsDir) };
   const command = custom.find((c) => c.name === parsed.name);

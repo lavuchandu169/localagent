@@ -12,6 +12,7 @@ const PHRASES: Record<string, { running: string; done: string; field: string }> 
   fetch_url: { running: "Fetching", done: "Fetched", field: "url" },
   web_search: { running: "Searching the web for", done: "Searched the web for", field: "query" },
   delegate_task: { running: "Researching", done: "Researched", field: "task" },
+  remember: { running: "Remembering", done: "Remembered", field: "fact" },
 };
 
 /** Invisible and direction-changing characters (Unicode format characters, and the line and paragraph separators). */

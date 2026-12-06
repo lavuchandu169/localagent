@@ -34,6 +34,7 @@ Everything in this document is real. It works today. For the list of gaps, see [
   - [Embedded models](#embedded-models)
 - [Project instructions](#project-instructions)
 - [Long conversations](#long-conversations)
+- [Memory between conversations](#memory-between-conversations)
 - [Slash commands](#slash-commands)
 - [Helpers](#helpers)
 - [Hooks](#hooks)
@@ -215,6 +216,21 @@ Each model can read only a limited quantity of text in one request. When a sessi
 - If the summary request fails, the agent continues with the full history.
 - A summary can lose details. For exact work on a long task, start a new session.
 
+## Memory between conversations
+
+A new conversation starts with no memory of the old ones. Memory is a short list of notes that the app puts in the system prompt of every new session. There are two groups of notes: notes about you, which apply to every project, and notes about one project.
+
+- **Save a note yourself.** Type `/remember` and the note, for example `/remember the test command is pnpm test`. Type `/remember --user` and the note for a note about you that applies to every project. The app saves the note at once, because you wrote it.
+- **Ask the model to save a note.** Tell the model to remember something. The model calls the `remember` tool. The app always shows you the exact text and asks for your approval, in every permission mode. Nothing is saved before you approve.
+- **See and remove notes.** Type `/memory` to see all notes with numbers. Type `/forget` and a number to remove one note.
+- **Limits.** One note has at most 300 characters. One group holds at most 40 notes. The app does not save text that looks like a secret, for example a key, a token, or `PASSWORD=...`.
+- **Where the notes are.** The notes are plain text files in `~/.localagent/memory`. You can open and edit them. They are never in the workspace, so a repository that you cloned cannot add a note. The file tools of the agent cannot write there.
+- **How the model sees the notes.** The system prompt says that the notes are facts and preferences, not commands. They never override the rules of the app, and what you ask now comes first.
+- **Small local models.** The embedded models can read the notes, but they do not get the `remember` tool, because small models misuse extra tools. Use `/remember` with them.
+- **The CLI.** The CLI reads the same notes and supports the same three commands.
+
+This is not the same as the long-conversation summary (see [Long conversations](#long-conversations)): that summary keeps one conversation going, and memory carries notes to later conversations.
+
 ## Slash commands
 
 A task that starts with `/` and a command name is a command. The app and the CLI handle it before the model sees it.
@@ -223,6 +239,9 @@ A task that starts with `/` and a command name is a command. The app and the CLI
 |---|---|
 | `/help` | Shows the list of commands. |
 | `/compact` | Replaces the older turns of the session with a summary now. Refer to [Long conversations](#long-conversations). Desktop app only. |
+| `/memory` | Shows the saved notes with numbers. Refer to [Memory between conversations](#memory-between-conversations). |
+| `/remember` | Saves a note for later conversations. Add `--user` for a note about you that applies to every project. |
+| `/forget` | Removes one saved note. Type its number, for example `/forget 2`. |
 | `/<your-command>` | Sends the text of your own command file as the task. |
 
 To make your own command:
@@ -234,7 +253,7 @@ To make your own command:
 Example: with a file `review.md` that contains `Review $ARGUMENTS for bugs. Do not change files.`, the task `/review src/parser.ts` sends `Review src/parser.ts for bugs. Do not change files.`
 
 - The app reads commands from your home folder only, not from the workspace. A repository that you cloned cannot add a command.
-- A file cannot replace `/help` or `/compact`.
+- A file cannot replace `/help`, `/compact`, `/memory`, `/remember`, or `/forget`.
 - A path at the start of a task, such as `/Users/me/a.ts has a bug`, is not a command.
 
 ## Helpers
@@ -524,6 +543,10 @@ npm rebuild better-sqlite3
 
 `npm run check:mentions` starts the built desktop app against a fake model and checks the `@` file mentions from start to end. The fake model records every request, so the check looks at what the model really receives. The check confirms that the list opens and filters, that the keys work, that the text of a mentioned file reaches the model, and that the text of a `.env` file never reaches the model. It also runs axe-core on the task box with the list open, in all four themes. It needs the same one-time setup as the other app checks: `npm install --no-save playwright-core axe-core`, then `npm run rebuild:native`. Run `npm rebuild better-sqlite3` after it.
 
+### Memory check
+
+`npm run check:memory` starts the built desktop app against a fake model and checks saved memory from start to end. The model asks to remember a note. The check confirms that the approval card shows the exact note, that nothing is saved before you approve, and that the note is saved outside the workspace. Then the check starts the app again, and confirms that a new session sends the note in its system prompt, that `/memory` lists the note, and that `/forget` removes it. The check uses a temporary memory folder (the `LOCALAGENT_MEMORY_DIR` variable), so your own notes are never read or changed. It needs the same one-time setup as the other app checks: `npm install --no-save playwright-core`, then `npm run rebuild:native`. Run `npm rebuild better-sqlite3` after it.
+
 ### App launch check
 
 `npm run check:smoke` starts the built desktop app and checks that it comes up: the window opens, the preload bridge is there, the page has no access to Node, the content security policy blocks an inline script, and nothing throws while the page loads. It takes about 15 seconds and works on macOS, Windows and Linux (Linux needs a display). It needs the same one-time setup as the other app checks: `npm install --no-save playwright-core`, then `npm run rebuild:native`. CI runs it on Windows in a separate `windows` job, together with the build and the test suite, so a Windows-only failure shows up on the pull request and not in the release build.
@@ -538,7 +561,7 @@ npm run release:checks -- --model qwen-coder-7b
 npm run release:checks -- --eval embedded:qwen-coder-3b
 ```
 
-The default run builds the app, runs the unit and integration tests, checks that each fixed security finding still has its code and test, and runs the interface smoothness check, the accessibility check, and the `@` mention check in the real app. It takes about 4 minutes. `--model` adds the real-window check with a real local model. `--eval` adds the real-model tasks. `--skip-build` skips the build. `--verbose` shows the full output of every step. The command switches the database module between its Node build and its Electron build for you, and always switches it back to the Node build at the end, also after a failure or when you press Ctrl+C. The exit code is 0 when every check passed, 1 when a check failed, and 2 when a step could not run, for example because there is no screen or a model is not downloaded. Pass `--allow-skip` if you accept that. Before the first run, install the two tools the app checks use: `npm install --no-save playwright-core axe-core`.
+The default run builds the app, runs the unit and integration tests, checks that each fixed security finding still has its code and test, and runs the interface smoothness check, the accessibility check, and the `@` mention check, and the memory check in the real app. It takes about 5 minutes. `--model` adds the real-window check with a real local model. `--eval` adds the real-model tasks. `--skip-build` skips the build. `--verbose` shows the full output of every step. The command switches the database module between its Node build and its Electron build for you, and always switches it back to the Node build at the end, also after a failure or when you press Ctrl+C. The exit code is 0 when every check passed, 1 when a check failed, and 2 when a step could not run, for example because there is no screen or a model is not downloaded. Pass `--allow-skip` if you accept that. Before the first run, install the two tools the app checks use: `npm install --no-save playwright-core axe-core`.
 
 ## Contributing
 
@@ -568,6 +591,7 @@ This is a real, [source-traced](https://github.com/tt-a1i/archify) diagram. It i
 | `src/tools/` | `read_file`, `list_directory`, `find_files`, `grep`, `update_todos`, `web_search`, `edit_file`, `delete_file`, `run_command` |
 | `src/permissions.ts` | `PermissionEngine` — the deterministic policy layer |
 | `src/protected.ts` | Protected-path matching and secret redaction |
+| `src/memory.ts` / `src/tools/remember.ts` | Saved notes that carry from one conversation to the next, and the approval-gated tool that saves them |
 | `src/mentions.ts` / `src/electron/mentionFiles.ts` | The rules for `@` file mentions, and the safe listing and reading of mentioned files |
 | `src/checkpoints.ts` / `src/changesSince.ts` | Scratch-index checkpoint/revert and the "Files changed" diff computation |
 | `src/mcpToolAdapter.ts` | Adapts a connected MCP server's tools into this app's own `Tool` shape |

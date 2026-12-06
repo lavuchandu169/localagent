@@ -38,6 +38,10 @@ export interface ToolContext {
   getGithubToken?: () => Promise<string | null>;
   /** The most characters of this tool's result that the model is shown (see toolResultText.ts). A tool that can return part of its data uses this to cut at a clean point and say where it stopped. */
   maxResultChars?: number;
+  /** The folder that holds saved memory (see memory.ts). Undefined turns the remember tool off. */
+  memoryDir?: string;
+  /** False when the session has no chosen workspace folder: notes then go to the user group. */
+  hasWorkspace?: boolean;
   /** Runs a read-only helper with a fresh context and returns its final answer. Provided by AgentSession; only delegate_task uses it. */
   runSubagent?: (task: string) => Promise<{ ok: true; text: string; toolCalls: number } | { ok: false; error: string }>;
 }
