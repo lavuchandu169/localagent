@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.208 — 2026-12-06
+
+- Split AgentSession.run into smaller methods (no behaviour change)
+
 ## v0.1.0-beta.207 — 2026-12-06
 
 - Run helpers in parallel and hand work to a helper that may change files
