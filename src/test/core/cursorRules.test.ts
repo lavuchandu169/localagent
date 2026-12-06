@@ -64,6 +64,12 @@ await withWorkspace(async (root) => {
     await fs.writeFile(path.join(outside, "x.mdc"), "SECRET DIR\n");
     const viaDir = await discoverProjectInstructions(root);
     check("a symlinked rules folder is not followed", viaDir === null || !viaDir.body.includes("SECRET DIR"));
+    await fs.rm(path.join(root, ".cursor"), { recursive: true, force: true });
+    await fs.mkdir(path.join(outside, "rules"), { recursive: true });
+    await fs.writeFile(path.join(outside, "rules", "y.mdc"), "SECRET PARENT\n");
+    await fs.symlink(outside, path.join(root, ".cursor")).catch(() => {});
+    const viaParent = await discoverProjectInstructions(root);
+    check("a symlinked .cursor folder is not followed", viaParent === null || !viaParent.body.includes("SECRET PARENT"));
   } finally {
     await fs.rm(outside, { recursive: true, force: true });
   }

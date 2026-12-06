@@ -287,8 +287,11 @@ async function readCursorRules(workspaceRoot: string): Promise<string | null> {
   const dir = path.join(workspaceRoot, CURSOR_RULES_DIR);
   let names: string[];
   try {
-    const stat = await fs.lstat(dir);
-    if (!stat.isDirectory()) return null;
+    // lstat follows a symlink in the middle of a path, so check each folder on its own: a symlinked
+    // ".cursor" would otherwise lead outside the workspace.
+    for (const folder of [path.join(workspaceRoot, ".cursor"), dir]) {
+      if (!(await fs.lstat(folder)).isDirectory()) return null;
+    }
     names = (await fs.readdir(dir)).filter((n) => /\.(mdc|md)$/i.test(n)).sort();
   } catch {
     return null;
