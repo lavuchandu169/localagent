@@ -1539,159 +1539,8 @@ export class AgentSession {
       }
 
       if (response.turn.type === "final") {
-        // Runtime-enforced correction, same principle as autoReadNamedFiles
-        // above: prompt wording alone proved unreliable at stopping a small
-        // local model from answering a "create/build/design X" task with
-        // the code written out in prose instead of real edit_file calls
-        // (verified live — the model repeated this exact failure even with
-        // an explicit system-prompt rule against it). Retried up to
-        // MAX_CORRECTIVE_NUDGE_ATTEMPTS times (not just once — a single
-        // nudge verified live as still sometimes ignored by a reluctant
-        // model, which then complied on a later attempt), and only when
-        // the model never even tried to write — if it tried and got
-        // denied, that's a real policy decision to respect, not this
-        // failure mode.
-        // An empty reply is not an answer. A real small model returned
-        // one when its context was full, and the task was reported as a
-        // success with nothing shown. Free some context and ask once
-        // more; a second empty reply ends the task with a clear message.
-        if (response.turn.content.trim() === "") {
-          if (!this.emptyReplyRetriedThisTask) {
-            this.emptyReplyRetriedThisTask = true;
-            yield { type: "status", message: "The model gave an empty reply. Trying once more." };
-            yield* this.compactIfNeeded(true);
-            if (this.cancelled || this.stopRequested) return;
-            // The same history gives the same empty reply from a local
-            // model (seen with a real 1.5B model after two file reads),
-            // so the retry says what to do next.
-            this.messages.push({ role: "user", content: emptyReplyNudge(task) });
-            this.turn++;
-            this.state = "THINKING";
-            continue;
-          }
-          this.state = "COMPLETED";
-          if (this.modelToolCallsThisTask > 0 && this.lastCommandFailedThisTask) {
-            // Seen with a real 1.5B model: a wrong edit, a failed test run, then silence.
-            yield {
-              type: "done",
-              success: false,
-              summary: "The model stopped without an answer, and the last command it ran failed. Check the steps above: the task is probably not done.",
-            };
-          } else if (this.modelToolCallsThisTask > 0) {
-            // The work was done with tools; only the closing message is missing.
-            const closing = "The work is done, but the model gave no closing message. Check the steps above.";
-            this.messages.push({ role: "assistant", content: closing });
-            yield { type: "text", text: closing };
-            yield { type: "done", success: true, summary: closing };
-          } else {
-            yield {
-              type: "done",
-              success: false,
-              summary: "The model returned an empty reply two times. The conversation can be too long for this model. Start a new session, or use /compact, and ask again.",
-            };
-          }
-          return;
-        }
-
-        // A reply that ends by saying what it will do next, with no tool
-        // call, is not an answer. The model is asked to continue, a few times at most for each task.
-        if (this.announcedActionNudgesThisTask < MAX_ANNOUNCED_ACTION_NUDGES && (announcesActionWithoutDoingIt(response.turn.content) || endsWithUnrunToolCall(response.turn.content, this.opts.tools.toSchema().map((t) => t.name)))) {
-          this.announcedActionNudgesThisTask++;
-          this.messages.push({ role: "assistant", content: response.turn.content });
-          this.messages.push({ role: "user", content: ANNOUNCED_ACTION_NUDGE + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
-          yield { type: "status", message: "The model said what it would do next but did not do it. Asking it to continue." };
-          this.turn++;
-          this.state = "THINKING";
-          continue;
-        }
-
-        // An answer that names files which do not exist: the model made the names up
-        // (small models do this even after listing the folder). A path the user or the
-        // model's own tool calls named is not counted. It is sent back, a few times at most.
-        if (this.ungroundedNudgesThisTask < MAX_UNGROUNDED_NUDGES && this.opts.hasWorkspace !== false) {
-          const missing = await missingPathsNamedIn(response.turn.content, `${task}\n${this.toolArgsTextThisTask}`, this.opts.workspaceRoot, { bareNames: asksAboutThisProject(task) });
-          if (missing.length > 0) {
-            this.ungroundedNudgesThisTask++;
-            // The invented answer is not kept: a small model copies its own earlier text instead of the files.
-            this.messages.push({ role: "assistant", content: UNGROUNDED_ANSWER_PLACEHOLDER });
-            this.messages.push({ role: "user", content: ungroundedPathsNudge(missing, await closestRealPaths(missing, this.opts.workspaceRoot)) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
-            yield { type: "status", message: "The answer named files that do not exist, and the model has not looked at the project. Asking it to check." };
-            this.turn++;
-            this.state = "THINKING";
-            continue;
-          }
-        }
-
-        // An answer that shows code from a real project file the model never read is written
-        // from memory, so it is wrong in the details (seen with a 3B model). It is sent back once.
-        if (this.unreadFileNudgesThisTask < 1 && this.opts.hasWorkspace !== false && containsFencedCode(response.turn.content)) {
-          const unread = (await existingPathsNamedIn(response.turn.content, this.opts.workspaceRoot)).filter((p) => !this.readPaths.has(p) && !this.groundedTextThisTask.includes(p));
-          if (unread.length > 0) {
-            this.unreadFileNudgesThisTask++;
-            this.messages.push({ role: "assistant", content: UNGROUNDED_ANSWER_PLACEHOLDER });
-            this.messages.push({ role: "user", content: unreadFileNudge(unread) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
-            yield { type: "status", message: "The answer shows code from a file the model has not read. Asking it to read the file first." };
-            this.turn++;
-            this.state = "THINKING";
-            continue;
-          }
-        }
-
-        if (
-          this.correctiveNudgeAttemptsThisTask < MAX_CORRECTIVE_NUDGE_ATTEMPTS &&
-          !this.wroteThisTask &&
-          taskImpliesCreation(task) &&
-          containsFencedCode(response.turn.content)
-        ) {
-          this.correctiveNudgeAttemptsThisTask++;
-          this.messages.push({ role: "assistant", content: response.turn.content });
-          this.messages.push({ role: "user", content: correctiveNudgeMessage(this.correctiveNudgeAttemptsThisTask, this.opts.provider.recoversTextToolCalls === true) });
-          yield {
-            type: "status",
-            message: `Turn produced code without writing it — nudging the model to call edit_file instead (attempt ${this.correctiveNudgeAttemptsThisTask}/${MAX_CORRECTIVE_NUDGE_ATTEMPTS}).`,
-          };
-          this.turn++;
-          this.state = "THINKING";
-          continue;
-        }
-
-        this.messages.push({ role: "assistant", content: response.turn.content });
-        yield { type: "text", text: response.turn.content };
-
-        // The checks above ran out and the answer still names files that do not exist: show the
-        // answer, but say plainly that it may be guessing, so nobody builds on invented file names.
-        if (this.ungroundedNudgesThisTask >= MAX_UNGROUNDED_NUDGES && this.opts.hasWorkspace !== false) {
-          const stillMissing = await missingPathsNamedIn(response.turn.content, `${task}\n${this.toolArgsTextThisTask}`, this.opts.workspaceRoot, { bareNames: asksAboutThisProject(task) });
-          if (stillMissing.length > 0) {
-            yield { type: "status", message: ungroundedWarning(stillMissing) };
-          }
-        }
-
-        if (this.writeSucceededSinceLastVerify) {
-          this.writeSucceededSinceLastVerify = false;
-          const verified = yield* this.autoVerifyAfterEdit();
-          if (verified) {
-            this.turn++;
-            this.state = "THINKING";
-            continue;
-          }
-        }
-
-        this.state = "COMPLETED";
-        // A task whose corrective nudge fired at least once (the model was
-        // explicitly told to call edit_file instead of describing files)
-        // and which STILL never got a single successful write this task
-        // didn't actually do what it claimed — verified live: a small model
-        // can apologize in prose right back instead of complying, and that
-        // used to still report success:true with nothing ever written.
-        const nudgeFailedToProduceAWrite = this.correctiveNudgeAttemptsThisTask > 0 && !this.anyWriteSucceededThisTask;
-        yield nudgeFailedToProduceAWrite
-          ? {
-              type: "done",
-              success: false,
-              summary: "The model described changes but never actually wrote them, even after being asked to. Nothing was changed.",
-            }
-          : { type: "done", success: true, summary: response.turn.content };
+        const outcome = yield* this.handleFinalTurn(response.turn, task);
+        if (outcome === "next-turn") continue;
         return;
       }
 
@@ -2062,5 +1911,167 @@ export class AgentSession {
       name: call.name,
       content: toolResultText(hookNotes.length > 0 ? { ...result, hook_output: hookNotes } : result, this.resultBudgetChars()),
     });
+  }
+
+  /**
+   * What to do with a reply that has no tool calls: ask again after an empty reply, nudge a model that
+   * described a change instead of making it, run the automatic checks, or accept the answer and finish.
+   * Returns "next-turn" when the main loop should ask the model again, and "end" when the task is over.
+   */
+  private async *handleFinalTurn(turn: Extract<ChatResponse["turn"], { type: "final" }>, task: string): AsyncGenerator<AgentEvent, "next-turn" | "end"> {
+    // Runtime-enforced correction, same principle as autoReadNamedFiles
+    // above: prompt wording alone proved unreliable at stopping a small
+    // local model from answering a "create/build/design X" task with
+    // the code written out in prose instead of real edit_file calls
+    // (verified live — the model repeated this exact failure even with
+    // an explicit system-prompt rule against it). Retried up to
+    // MAX_CORRECTIVE_NUDGE_ATTEMPTS times (not just once — a single
+    // nudge verified live as still sometimes ignored by a reluctant
+    // model, which then complied on a later attempt), and only when
+    // the model never even tried to write — if it tried and got
+    // denied, that's a real policy decision to respect, not this
+    // failure mode.
+    // An empty reply is not an answer. A real small model returned
+    // one when its context was full, and the task was reported as a
+    // success with nothing shown. Free some context and ask once
+    // more; a second empty reply ends the task with a clear message.
+    if (turn.content.trim() === "") {
+      if (!this.emptyReplyRetriedThisTask) {
+        this.emptyReplyRetriedThisTask = true;
+        yield { type: "status", message: "The model gave an empty reply. Trying once more." };
+        yield* this.compactIfNeeded(true);
+        if (this.cancelled || this.stopRequested) return "end";
+        // The same history gives the same empty reply from a local
+        // model (seen with a real 1.5B model after two file reads),
+        // so the retry says what to do next.
+        this.messages.push({ role: "user", content: emptyReplyNudge(task) });
+        this.turn++;
+        this.state = "THINKING";
+        return "next-turn";
+      }
+      this.state = "COMPLETED";
+      if (this.modelToolCallsThisTask > 0 && this.lastCommandFailedThisTask) {
+        // Seen with a real 1.5B model: a wrong edit, a failed test run, then silence.
+        yield {
+          type: "done",
+          success: false,
+          summary: "The model stopped without an answer, and the last command it ran failed. Check the steps above: the task is probably not done.",
+        };
+      } else if (this.modelToolCallsThisTask > 0) {
+        // The work was done with tools; only the closing message is missing.
+        const closing = "The work is done, but the model gave no closing message. Check the steps above.";
+        this.messages.push({ role: "assistant", content: closing });
+        yield { type: "text", text: closing };
+        yield { type: "done", success: true, summary: closing };
+      } else {
+        yield {
+          type: "done",
+          success: false,
+          summary: "The model returned an empty reply two times. The conversation can be too long for this model. Start a new session, or use /compact, and ask again.",
+        };
+      }
+      return "end";
+    }
+
+    // A reply that ends by saying what it will do next, with no tool
+    // call, is not an answer. The model is asked to continue, a few times at most for each task.
+    if (this.announcedActionNudgesThisTask < MAX_ANNOUNCED_ACTION_NUDGES && (announcesActionWithoutDoingIt(turn.content) || endsWithUnrunToolCall(turn.content, this.opts.tools.toSchema().map((t) => t.name)))) {
+      this.announcedActionNudgesThisTask++;
+      this.messages.push({ role: "assistant", content: turn.content });
+      this.messages.push({ role: "user", content: ANNOUNCED_ACTION_NUDGE + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+      yield { type: "status", message: "The model said what it would do next but did not do it. Asking it to continue." };
+      this.turn++;
+      this.state = "THINKING";
+      return "next-turn";
+    }
+
+    // An answer that names files which do not exist: the model made the names up
+    // (small models do this even after listing the folder). A path the user or the
+    // model's own tool calls named is not counted. It is sent back, a few times at most.
+    if (this.ungroundedNudgesThisTask < MAX_UNGROUNDED_NUDGES && this.opts.hasWorkspace !== false) {
+      const missing = await missingPathsNamedIn(turn.content, `${task}\n${this.toolArgsTextThisTask}`, this.opts.workspaceRoot, { bareNames: asksAboutThisProject(task) });
+      if (missing.length > 0) {
+        this.ungroundedNudgesThisTask++;
+        // The invented answer is not kept: a small model copies its own earlier text instead of the files.
+        this.messages.push({ role: "assistant", content: UNGROUNDED_ANSWER_PLACEHOLDER });
+        this.messages.push({ role: "user", content: ungroundedPathsNudge(missing, await closestRealPaths(missing, this.opts.workspaceRoot)) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+        yield { type: "status", message: "The answer named files that do not exist, and the model has not looked at the project. Asking it to check." };
+        this.turn++;
+        this.state = "THINKING";
+        return "next-turn";
+      }
+    }
+
+    // An answer that shows code from a real project file the model never read is written
+    // from memory, so it is wrong in the details (seen with a 3B model). It is sent back once.
+    if (this.unreadFileNudgesThisTask < 1 && this.opts.hasWorkspace !== false && containsFencedCode(turn.content)) {
+      const unread = (await existingPathsNamedIn(turn.content, this.opts.workspaceRoot)).filter((p) => !this.readPaths.has(p) && !this.groundedTextThisTask.includes(p));
+      if (unread.length > 0) {
+        this.unreadFileNudgesThisTask++;
+        this.messages.push({ role: "assistant", content: UNGROUNDED_ANSWER_PLACEHOLDER });
+        this.messages.push({ role: "user", content: unreadFileNudge(unread) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+        yield { type: "status", message: "The answer shows code from a file the model has not read. Asking it to read the file first." };
+        this.turn++;
+        this.state = "THINKING";
+        return "next-turn";
+      }
+    }
+
+    if (
+      this.correctiveNudgeAttemptsThisTask < MAX_CORRECTIVE_NUDGE_ATTEMPTS &&
+      !this.wroteThisTask &&
+      taskImpliesCreation(task) &&
+      containsFencedCode(turn.content)
+    ) {
+      this.correctiveNudgeAttemptsThisTask++;
+      this.messages.push({ role: "assistant", content: turn.content });
+      this.messages.push({ role: "user", content: correctiveNudgeMessage(this.correctiveNudgeAttemptsThisTask, this.opts.provider.recoversTextToolCalls === true) });
+      yield {
+        type: "status",
+        message: `Turn produced code without writing it — nudging the model to call edit_file instead (attempt ${this.correctiveNudgeAttemptsThisTask}/${MAX_CORRECTIVE_NUDGE_ATTEMPTS}).`,
+      };
+      this.turn++;
+      this.state = "THINKING";
+      return "next-turn";
+    }
+
+    this.messages.push({ role: "assistant", content: turn.content });
+    yield { type: "text", text: turn.content };
+
+    // The checks above ran out and the answer still names files that do not exist: show the
+    // answer, but say plainly that it may be guessing, so nobody builds on invented file names.
+    if (this.ungroundedNudgesThisTask >= MAX_UNGROUNDED_NUDGES && this.opts.hasWorkspace !== false) {
+      const stillMissing = await missingPathsNamedIn(turn.content, `${task}\n${this.toolArgsTextThisTask}`, this.opts.workspaceRoot, { bareNames: asksAboutThisProject(task) });
+      if (stillMissing.length > 0) {
+        yield { type: "status", message: ungroundedWarning(stillMissing) };
+      }
+    }
+
+    if (this.writeSucceededSinceLastVerify) {
+      this.writeSucceededSinceLastVerify = false;
+      const verified = yield* this.autoVerifyAfterEdit();
+      if (verified) {
+        this.turn++;
+        this.state = "THINKING";
+        return "next-turn";
+      }
+    }
+
+    this.state = "COMPLETED";
+    // A task whose corrective nudge fired at least once (the model was
+    // explicitly told to call edit_file instead of describing files)
+    // and which STILL never got a single successful write this task
+    // didn't actually do what it claimed — verified live: a small model
+    // can apologize in prose right back instead of complying, and that
+    // used to still report success:true with nothing ever written.
+    const nudgeFailedToProduceAWrite = this.correctiveNudgeAttemptsThisTask > 0 && !this.anyWriteSucceededThisTask;
+    yield nudgeFailedToProduceAWrite
+      ? {
+          type: "done",
+          success: false,
+          summary: "The model described changes but never actually wrote them, even after being asked to. Nothing was changed.",
+        }
+      : { type: "done", success: true, summary: turn.content };
+    return "end";
   }
 }
