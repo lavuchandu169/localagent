@@ -1573,190 +1573,20 @@ function renderEvent(event: AgentEvent): void {
       scrollEventLogToBottom();
       break;
     }
-    case "permission.request": {
-      // permission.request fires exactly once per registered-tool call, in
-      // the same order as the turn's toolCalls — unlike tool.start, which
-      // never fires at all for a DENY or a rejected ASK. Using THIS event
-      // as the "this call's building card is now decided" signal (final
-      // review I3) correctly retires it in every case: DENY, ASK-rejected,
-      // or proceeding to tool.start — instead of a tool.start-only count
-      // that silently misaligns position whenever an earlier call never
-      // reached tool.start at all.
-      // A helper's request is not one of this turn's own calls, so it must not retire one of their cards.
-      if (!event.helper) {
-        const building = streamingToolCards[toolCallsSeenThisTurn];
-        toolCallsSeenThisTurn++;
-        if (building) building.remove();
-      }
-      const hasDiff = !!event.diff && event.diff.length > 0;
-      if (event.decision !== "ASK" && !hasDiff) {
-        // The task list changes nothing, so a permission line for it is only noise.
-        // An allowed call needs no line: its card shows it ran. A refusal does.
-        if (event.decision !== "ALLOW") logLine(`[permission] ${event.call.name} -> ${event.decision}`, "log-status");
-        break;
-      }
-      const card = toolCards.get(event.call.id) ?? toolCard(event.call);
-      if (hasDiff) card.appendChild(renderDiff(event.diff!, event.decision !== "ASK"));
-      if (event.decision !== "ASK") {
-        // Not asking (ALLOW/DENY), but still had a diff worth showing — no
-        // approve/deny buttons needed, just the diff plus the same status
-        // line the no-diff path above already logs for every other call.
-        if (event.decision !== "ALLOW") {
-          const status = document.createElement("div");
-          status.className = "log-status";
-          status.textContent = `[permission] ${event.call.name} -> ${event.decision}`;
-          card.appendChild(status);
-        }
-        scrollEventLogToBottom();
-        break;
-      }
-      // What the person approves must be readable in full. The card title is a short
-      // summary that cuts long text and joins lines, so the whole call is shown here.
-      const skillText = describeSkillApproval(event.call.name, event.call.arguments);
-      if (skillText) {
-        // A project's instructions or skill: say what is being asked in plain words, then show the file itself.
-        const intro = document.createElement("div");
-        intro.className = "tool-card-intro";
-        intro.textContent = skillText.intro;
-        card.appendChild(intro);
-        for (const line of skillText.details) {
-          const detail = document.createElement("div");
-          detail.className = "tool-card-detail";
-          detail.textContent = line;
-          card.appendChild(detail);
-        }
-      }
-      const fullCall = document.createElement("pre");
-      fullCall.className = "tool-card-full";
-      fullCall.textContent = skillText ? skillText.body : fullCallText(event.call.name, event.call.arguments);
-      card.appendChild(fullCall);
-      if (skillText) {
-        // The plain card is a summary. The whole call, field by field, stays one click away.
-        const raw = document.createElement("details");
-        raw.className = "tool-card-raw";
-        const rawSummary = document.createElement("summary");
-        rawSummary.textContent = "Show the whole call";
-        const rawText = document.createElement("pre");
-        rawText.className = "tool-card-full";
-        rawText.textContent = fullCallText(event.call.name, event.call.arguments);
-        raw.append(rawSummary, rawText);
-        card.appendChild(raw);
-      }
-      if (containsHiddenCharacters(JSON.stringify(event.call.arguments) + event.call.name)) {
-        const warning = document.createElement("div");
-        warning.className = "tool-card-warning";
-        warning.textContent = "This call contains invisible or direction-changing characters. They are shown above as \\uXXXX codes. Check them before you approve.";
-        card.appendChild(warning);
-      }
-      const prompt = document.createElement("div");
-      prompt.className = "permission-prompt";
-      const approve = document.createElement("button");
-      approve.className = "approve-btn";
-      approve.textContent = skillText ? skillText.approveLabel : "Approve";
-      const deny = document.createElement("button");
-      deny.className = "deny-btn";
-      deny.textContent = skillText ? skillText.denyLabel : "Deny";
-      if (skillText) prompt.dataset.question = skillText.question;
-      // Offered only when the agent says this exact command may be remembered for the workspace.
-      const always = event.canRemember ? document.createElement("button") : null;
-      if (always) {
-        always.className = "remember-btn";
-        always.textContent = "Always allow";
-        always.title = "Approve now, and run this exact command in this workspace without asking again. Remove it later in Settings.";
-      }
-      const respond = (approved: boolean, remember = false) => {
-        approve.disabled = true;
-        deny.disabled = true;
-        if (always) always.disabled = true;
-        prompt.classList.add("permission-resolved");
-        // Only meaningful for an edit_file approval. DIFF_LINE_CAP can mean
-        // renderDiff never rendered a checkbox at all for a hunk past the
-        // truncation point — that hunk must still count as approved on a
-        // plain Approve click, or a long diff would silently have its tail
-        // reverted to the old content even though every VISIBLE checkbox
-        // was checked. So: every real hunk id in the diff (not just the
-        // rendered ones) is approved unless it has a checkbox that's
-        // present and unchecked. Undefined for a deny (never read) and
-        // harmless-but-unused for a call with no diff at all (the two sets
-        // below are both empty, so the filter below is a no-op).
-        let approvedHunkIds: number[] | undefined;
-        if (approved) {
-          const allHunkIds = hasDiff ? groupDiffIntoSegments(event.diff!).flatMap((s) => (s.kind === "hunk" ? [s.id] : [])) : [];
-          const renderedIds = new Set(Array.from(card.querySelectorAll<HTMLInputElement>(".diff-hunk-toggle input")).map((el) => Number(el.dataset.hunkId)));
-          const checkedIds = new Set(Array.from(card.querySelectorAll<HTMLInputElement>(".diff-hunk-toggle input:checked")).map((el) => Number(el.dataset.hunkId)));
-          approvedHunkIds = allHunkIds.filter((id) => !renderedIds.has(id) || checkedIds.has(id));
-        }
-        const tab = activeTab(tabRegistry);
-        if (tab?.sessionId) void window.agent.respondPermission(tab.sessionId, event.call.id, approved, approvedHunkIds, remember);
-      };
-      approve.addEventListener("click", () => respond(true));
-      deny.addEventListener("click", () => respond(false));
-      prompt.appendChild(approve);
-      if (always) {
-        always.addEventListener("click", () => respond(true, true));
-        prompt.appendChild(always);
-      }
-      prompt.appendChild(deny);
-      card.appendChild(prompt);
-      scrollEventLogToBottom();
+    case "permission.request":
+      renderPermissionRequest(event);
       break;
-    }
     case "checkpoint.created":
       logLine("[checkpoint] Saved — this task can now be reverted.", "log-status");
       revertCheckpointBtn.hidden = false;
       setViewChangesButtonVisible(true);
       break;
-    case "usage": {
-      // Only ever fires for an Anthropic-backed session (the only provider
-      // that reports real token counts today — see ChatResponse.usage) —
-      // the badge simply never appears for embedded/custom-server sessions,
-      // no explicit provider-kind check needed here.
-      sessionUsage.inputTokens += event.inputTokens;
-      sessionUsage.outputTokens += event.outputTokens;
-      // Priced THIS event alone, at THIS event's own model, then added onto
-      // the running dollar total — never recomputed from the lifetime token
-      // totals against a single rate. A session that switches Anthropic
-      // models partway through (Edit settings…) still prices every turn
-      // correctly this way, since each usage event already carries the
-      // model that was actually active for it.
-      const eventCost = estimateCostUsd(event.model, event.inputTokens, event.outputTokens);
-      if (eventCost === null) {
-        sessionUsage.hasUnknownPricedUsage = true;
-      } else {
-        sessionUsage.knownCostUsd += eventCost;
-      }
-      const tokenText = `${formatTokenCount(sessionUsage.inputTokens)} in / ${formatTokenCount(sessionUsage.outputTokens)} out`;
-      usageBadge.textContent = sessionUsage.hasUnknownPricedUsage ? tokenText : `~$${sessionUsage.knownCostUsd.toFixed(3)} (${tokenText})`;
-      usageBadge.hidden = false;
+    case "usage":
+      updateUsageBadge(event);
       break;
-    }
-    case "plan.proposed": {
-      emptyState.hidden = true;
-      const card = renderPlanProposal(event.plan);
-      const prompt = document.createElement("div");
-      prompt.className = "permission-prompt";
-      const approve = document.createElement("button");
-      approve.className = "approve-btn";
-      approve.textContent = "Approve";
-      const reject = document.createElement("button");
-      reject.className = "deny-btn";
-      reject.textContent = "Reject";
-      const respond = (approved: boolean) => {
-        approve.disabled = true;
-        reject.disabled = true;
-        prompt.classList.add("permission-resolved");
-        const tab = activeTab(tabRegistry);
-        if (tab?.sessionId) void window.agent.respondPlan(tab.sessionId, approved);
-      };
-      approve.addEventListener("click", () => respond(true));
-      reject.addEventListener("click", () => respond(false));
-      prompt.appendChild(approve);
-      prompt.appendChild(reject);
-      card.appendChild(prompt);
-      eventLog.appendChild(card);
-      scrollEventLogToBottom();
+    case "plan.proposed":
+      showProposedPlan(event);
       break;
-    }
     case "text":
       // The streaming case already built up the complete text as plain
       // text via text.delta (one DOM node, string-appended) — now that
@@ -1799,6 +1629,188 @@ function renderEvent(event: AgentEvent): void {
       perfBadge.hidden = true;
       break;
   }
+}
+
+/** Shows what the agent wants to do and, when it needs an answer, the approve and deny buttons. */
+function renderPermissionRequest(event: Extract<AgentEvent, { type: "permission.request" }>): void {
+  // permission.request fires exactly once per registered-tool call, in
+  // the same order as the turn's toolCalls — unlike tool.start, which
+  // never fires at all for a DENY or a rejected ASK. Using THIS event
+  // as the "this call's building card is now decided" signal (final
+  // review I3) correctly retires it in every case: DENY, ASK-rejected,
+  // or proceeding to tool.start — instead of a tool.start-only count
+  // that silently misaligns position whenever an earlier call never
+  // reached tool.start at all.
+  // A helper's request is not one of this turn's own calls, so it must not retire one of their cards.
+  if (!event.helper) {
+    const building = streamingToolCards[toolCallsSeenThisTurn];
+    toolCallsSeenThisTurn++;
+    if (building) building.remove();
+  }
+  const hasDiff = !!event.diff && event.diff.length > 0;
+  if (event.decision !== "ASK" && !hasDiff) {
+    // The task list changes nothing, so a permission line for it is only noise.
+    // An allowed call needs no line: its card shows it ran. A refusal does.
+    if (event.decision !== "ALLOW") logLine(`[permission] ${event.call.name} -> ${event.decision}`, "log-status");
+    return;
+  }
+  const card = toolCards.get(event.call.id) ?? toolCard(event.call);
+  if (hasDiff) card.appendChild(renderDiff(event.diff!, event.decision !== "ASK"));
+  if (event.decision !== "ASK") {
+    // Not asking (ALLOW/DENY), but still had a diff worth showing — no
+    // approve/deny buttons needed, just the diff plus the same status
+    // line the no-diff path above already logs for every other call.
+    if (event.decision !== "ALLOW") {
+      const status = document.createElement("div");
+      status.className = "log-status";
+      status.textContent = `[permission] ${event.call.name} -> ${event.decision}`;
+      card.appendChild(status);
+    }
+    scrollEventLogToBottom();
+    return;
+  }
+  // What the person approves must be readable in full. The card title is a short
+  // summary that cuts long text and joins lines, so the whole call is shown here.
+  const skillText = describeSkillApproval(event.call.name, event.call.arguments);
+  if (skillText) {
+    // A project's instructions or skill: say what is being asked in plain words, then show the file itself.
+    const intro = document.createElement("div");
+    intro.className = "tool-card-intro";
+    intro.textContent = skillText.intro;
+    card.appendChild(intro);
+    for (const line of skillText.details) {
+      const detail = document.createElement("div");
+      detail.className = "tool-card-detail";
+      detail.textContent = line;
+      card.appendChild(detail);
+    }
+  }
+  const fullCall = document.createElement("pre");
+  fullCall.className = "tool-card-full";
+  fullCall.textContent = skillText ? skillText.body : fullCallText(event.call.name, event.call.arguments);
+  card.appendChild(fullCall);
+  if (skillText) {
+    // The plain card is a summary. The whole call, field by field, stays one click away.
+    const raw = document.createElement("details");
+    raw.className = "tool-card-raw";
+    const rawSummary = document.createElement("summary");
+    rawSummary.textContent = "Show the whole call";
+    const rawText = document.createElement("pre");
+    rawText.className = "tool-card-full";
+    rawText.textContent = fullCallText(event.call.name, event.call.arguments);
+    raw.append(rawSummary, rawText);
+    card.appendChild(raw);
+  }
+  if (containsHiddenCharacters(JSON.stringify(event.call.arguments) + event.call.name)) {
+    const warning = document.createElement("div");
+    warning.className = "tool-card-warning";
+    warning.textContent = "This call contains invisible or direction-changing characters. They are shown above as \\uXXXX codes. Check them before you approve.";
+    card.appendChild(warning);
+  }
+  const prompt = document.createElement("div");
+  prompt.className = "permission-prompt";
+  const approve = document.createElement("button");
+  approve.className = "approve-btn";
+  approve.textContent = skillText ? skillText.approveLabel : "Approve";
+  const deny = document.createElement("button");
+  deny.className = "deny-btn";
+  deny.textContent = skillText ? skillText.denyLabel : "Deny";
+  if (skillText) prompt.dataset.question = skillText.question;
+  // Offered only when the agent says this exact command may be remembered for the workspace.
+  const always = event.canRemember ? document.createElement("button") : null;
+  if (always) {
+    always.className = "remember-btn";
+    always.textContent = "Always allow";
+    always.title = "Approve now, and run this exact command in this workspace without asking again. Remove it later in Settings.";
+  }
+  const respond = (approved: boolean, remember = false) => {
+    approve.disabled = true;
+    deny.disabled = true;
+    if (always) always.disabled = true;
+    prompt.classList.add("permission-resolved");
+    // Only meaningful for an edit_file approval. DIFF_LINE_CAP can mean
+    // renderDiff never rendered a checkbox at all for a hunk past the
+    // truncation point — that hunk must still count as approved on a
+    // plain Approve click, or a long diff would silently have its tail
+    // reverted to the old content even though every VISIBLE checkbox
+    // was checked. So: every real hunk id in the diff (not just the
+    // rendered ones) is approved unless it has a checkbox that's
+    // present and unchecked. Undefined for a deny (never read) and
+    // harmless-but-unused for a call with no diff at all (the two sets
+    // below are both empty, so the filter below is a no-op).
+    let approvedHunkIds: number[] | undefined;
+    if (approved) {
+      const allHunkIds = hasDiff ? groupDiffIntoSegments(event.diff!).flatMap((s) => (s.kind === "hunk" ? [s.id] : [])) : [];
+      const renderedIds = new Set(Array.from(card.querySelectorAll<HTMLInputElement>(".diff-hunk-toggle input")).map((el) => Number(el.dataset.hunkId)));
+      const checkedIds = new Set(Array.from(card.querySelectorAll<HTMLInputElement>(".diff-hunk-toggle input:checked")).map((el) => Number(el.dataset.hunkId)));
+      approvedHunkIds = allHunkIds.filter((id) => !renderedIds.has(id) || checkedIds.has(id));
+    }
+    const tab = activeTab(tabRegistry);
+    if (tab?.sessionId) void window.agent.respondPermission(tab.sessionId, event.call.id, approved, approvedHunkIds, remember);
+  };
+  approve.addEventListener("click", () => respond(true));
+  deny.addEventListener("click", () => respond(false));
+  prompt.appendChild(approve);
+  if (always) {
+    always.addEventListener("click", () => respond(true, true));
+    prompt.appendChild(always);
+  }
+  prompt.appendChild(deny);
+  card.appendChild(prompt);
+  scrollEventLogToBottom();
+}
+
+/** Adds one reply's token use and cost to the session total shown in the badge. */
+function updateUsageBadge(event: Extract<AgentEvent, { type: "usage" }>): void {
+  // Only ever fires for an Anthropic-backed session (the only provider
+  // that reports real token counts today — see ChatResponse.usage) —
+  // the badge simply never appears for embedded/custom-server sessions,
+  // no explicit provider-kind check needed here.
+  sessionUsage.inputTokens += event.inputTokens;
+  sessionUsage.outputTokens += event.outputTokens;
+  // Priced THIS event alone, at THIS event's own model, then added onto
+  // the running dollar total — never recomputed from the lifetime token
+  // totals against a single rate. A session that switches Anthropic
+  // models partway through (Edit settings…) still prices every turn
+  // correctly this way, since each usage event already carries the
+  // model that was actually active for it.
+  const eventCost = estimateCostUsd(event.model, event.inputTokens, event.outputTokens);
+  if (eventCost === null) {
+    sessionUsage.hasUnknownPricedUsage = true;
+  } else {
+    sessionUsage.knownCostUsd += eventCost;
+  }
+  const tokenText = `${formatTokenCount(sessionUsage.inputTokens)} in / ${formatTokenCount(sessionUsage.outputTokens)} out`;
+  usageBadge.textContent = sessionUsage.hasUnknownPricedUsage ? tokenText : `~$${sessionUsage.knownCostUsd.toFixed(3)} (${tokenText})`;
+  usageBadge.hidden = false;
+}
+
+/** Shows the agent's plan and its approve and reject buttons. */
+function showProposedPlan(event: Extract<AgentEvent, { type: "plan.proposed" }>): void {
+  emptyState.hidden = true;
+  const card = renderPlanProposal(event.plan);
+  const prompt = document.createElement("div");
+  prompt.className = "permission-prompt";
+  const approve = document.createElement("button");
+  approve.className = "approve-btn";
+  approve.textContent = "Approve";
+  const reject = document.createElement("button");
+  reject.className = "deny-btn";
+  reject.textContent = "Reject";
+  const respond = (approved: boolean) => {
+    approve.disabled = true;
+    reject.disabled = true;
+    prompt.classList.add("permission-resolved");
+    const tab = activeTab(tabRegistry);
+    if (tab?.sessionId) void window.agent.respondPlan(tab.sessionId, approved);
+  };
+  approve.addEventListener("click", () => respond(true));
+  reject.addEventListener("click", () => respond(false));
+  prompt.appendChild(approve);
+  prompt.appendChild(reject);
+  card.appendChild(prompt);
+  eventLog.appendChild(card);
+  scrollEventLogToBottom();
 }
 
 window.agent.onEvent((incomingSessionId, event) => {
