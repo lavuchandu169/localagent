@@ -248,6 +248,63 @@ export function buildProvider(
   return new EmbeddedLlamaProvider({ size: config.size, onDownloadProgress, signal });
 }
 
+/**
+ * The cloud providers a session may fall back to when its own provider hits a rate limit or runs out,
+ * and the plain-words name of the primary provider for messages. A cloud provider falls back to the other
+ * configured cloud providers. The free-tier router is never itself a fallback target, but it does fall
+ * back to whichever cloud provider the person configured.
+ */
+async function resolveFallbacks(
+  config: SessionConfig,
+  deps: { providerFactory?: (c: ProviderConfig) => ModelProvider; settingsDir?: string; storageCrypto?: StorageCrypto }
+): Promise<{ fallbackProviders: { provider: ModelProvider; model: string; label: string }[] | undefined; providerLabel: string | undefined }> {
+  const CLOUD_KINDS: CloudProviderKind[] = ["anthropic", "openai", "gemini"];
+  const isCloudPrimary = (CLOUD_KINDS as string[]).includes(config.provider.kind);
+  // freellmapi is never itself a CloudProviderKind (no per-provider
+  // settings file, never a valid fallback TARGET — cloud providers don't
+  // fall back to it), but the spec requires the opposite direction: when
+  // the free-tier router comes back exhausted, fall back to whatever cloud
+  // provider the user has configured. excludeKind: undefined here means
+  // "every configured cloud provider is a candidate", not "exclude none of
+  // three minus itself" — freellmapi isn't in that set to begin with.
+  const isFreellmapiPrimary = config.provider.kind === "freellmapi";
+  let fallbackProviders: { provider: ModelProvider; model: string; label: string }[] | undefined;
+  if (deps.settingsDir && (isCloudPrimary || isFreellmapiPrimary)) {
+    const candidates = await resolveFallbackOrder(
+      deps.settingsDir,
+      deps.storageCrypto,
+      isCloudPrimary ? (config.provider.kind as CloudProviderKind) : undefined
+    );
+    // Goes through the same providerFactory injection point the primary
+    // provider does (not a bare buildProvider() call) — a fallback
+    // candidate is still a provider a caller/test may need to substitute,
+    // and building it any other way would make fallback behavior
+    // impossible to exercise without a real network call.
+    fallbackProviders = candidates.map((c) => ({
+      provider: (deps.providerFactory ?? buildProvider)({ kind: c.kind, apiKey: c.apiKey, model: c.model } as ProviderConfig),
+      model: c.model,
+      label: CLOUD_LABEL_BY_KIND[c.kind],
+    }));
+  }
+  const providerLabel = isCloudPrimary
+    ? CLOUD_LABEL_BY_KIND[config.provider.kind as CloudProviderKind]
+    : isFreellmapiPrimary
+      ? "The free-tier router"
+      : undefined;
+  return { fallbackProviders, providerLabel };
+}
+
+/** The model id a session asks its provider for. */
+function modelIdFor(provider: ProviderConfig): string {
+  return provider.kind === "openai-compatible"
+    ? provider.model
+    : provider.kind === "anthropic" || provider.kind === "openai" || provider.kind === "gemini"
+      ? (provider.model ?? DEFAULT_MODEL_BY_CLOUD_KIND[provider.kind])
+      : provider.kind === "freellmapi"
+        ? "auto"
+        : provider.size;
+}
+
 export async function startSession(
   registry: SessionRegistry,
   config: SessionConfig,
@@ -293,51 +350,12 @@ export async function startSession(
     await finalizeEntry(registry, existing);
   }
 
-  const CLOUD_KINDS: CloudProviderKind[] = ["anthropic", "openai", "gemini"];
-  const isCloudPrimary = (CLOUD_KINDS as string[]).includes(config.provider.kind);
-  // freellmapi is never itself a CloudProviderKind (no per-provider
-  // settings file, never a valid fallback TARGET — cloud providers don't
-  // fall back to it), but the spec requires the opposite direction: when
-  // the free-tier router comes back exhausted, fall back to whatever cloud
-  // provider the user has configured. excludeKind: undefined here means
-  // "every configured cloud provider is a candidate", not "exclude none of
-  // three minus itself" — freellmapi isn't in that set to begin with.
-  const isFreellmapiPrimary = config.provider.kind === "freellmapi";
-  let fallbackProviders: { provider: ModelProvider; model: string; label: string }[] | undefined;
-  if (deps.settingsDir && (isCloudPrimary || isFreellmapiPrimary)) {
-    const candidates = await resolveFallbackOrder(
-      deps.settingsDir,
-      deps.storageCrypto,
-      isCloudPrimary ? (config.provider.kind as CloudProviderKind) : undefined
-    );
-    // Goes through the same providerFactory injection point the primary
-    // provider does (not a bare buildProvider() call) — a fallback
-    // candidate is still a provider a caller/test may need to substitute,
-    // and building it any other way would make fallback behavior
-    // impossible to exercise without a real network call.
-    fallbackProviders = candidates.map((c) => ({
-      provider: (deps.providerFactory ?? buildProvider)({ kind: c.kind, apiKey: c.apiKey, model: c.model } as ProviderConfig),
-      model: c.model,
-      label: CLOUD_LABEL_BY_KIND[c.kind],
-    }));
-  }
-  const providerLabel = isCloudPrimary
-    ? CLOUD_LABEL_BY_KIND[config.provider.kind as CloudProviderKind]
-    : isFreellmapiPrimary
-      ? "The free-tier router"
-      : undefined;
+  const { fallbackProviders, providerLabel } = await resolveFallbacks(config, deps);
 
   const session = new AgentSession({
     workspaceRoot,
     hasWorkspace,
-    model:
-      config.provider.kind === "openai-compatible"
-        ? config.provider.model
-        : config.provider.kind === "anthropic" || config.provider.kind === "openai" || config.provider.kind === "gemini"
-          ? (config.provider.model ?? DEFAULT_MODEL_BY_CLOUD_KIND[config.provider.kind])
-          : config.provider.kind === "freellmapi"
-            ? "auto"
-            : config.provider.size,
+    model: modelIdFor(config.provider),
     provider,
     // The small embedded models misuse extra planning tools; every other provider gets the task list and the helper.
     tools: defaultToolRegistry(deps.getExtraTools ?? (() => []), { taskList: config.provider.kind !== "embedded", delegate: config.provider.kind !== "embedded", webSearch: config.provider.kind !== "embedded", memory: registry.memoryDir !== undefined && config.provider.kind !== "embedded" }),
