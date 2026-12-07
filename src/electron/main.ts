@@ -42,7 +42,7 @@ import { loadGithubSettings, saveGithubSettings, resolveGithubClientId } from ".
 import { createGithubCreateRepoTool, createGithubCreatePrTool } from "./githubTools.js";
 import { appendErrorLog } from "./errorLog.js";
 import { readAttachment, type PickedAttachment } from "./attachments.js";
-import { isTooBroadForMentions, listMentionableFiles, resolveMentions } from "./mentionFiles.js";
+import { foldersOf, isTooBroadForMentions, listMentionableFiles, resolveMentions } from "./mentionFiles.js";
 import { extractMentions, looksLikeFilePath } from "../mentions.js";
 import { wireAutoUpdater, type UpdateManager } from "./updateManager.js";
 import { isFreellmapiRunning, stopFreellmapiServer, setFreellmapiStorageCrypto } from "./freellmapiHost.js";
@@ -567,7 +567,9 @@ app.whenReady().then(async () => {
   ipcMain.handle("agent:list-mention-files", async (_event, sessionId: string) => {
     if (typeof sessionId !== "string" || !(await isSessionOwnedByCurrentAccount(sessionId))) return [];
     const root = mentionableWorkspace(sessionId);
-    return root ? listMentionableFiles(root) : [];
+    if (!root) return [];
+    const files = await listMentionableFiles(root);
+    return [...foldersOf(files), ...files];
   });
 
   ipcMain.handle("organization:load", async (_event, workspaceRoot: string) => {

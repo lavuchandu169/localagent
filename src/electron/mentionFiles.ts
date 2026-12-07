@@ -87,6 +87,24 @@ export async function listMentionableFiles(root: string, options: { maxFiles?: n
   return walkFiles(root, maxFiles);
 }
 
+/** The folders that hold the listed files, each ending with "/". The "@" list offers them next to the files. */
+export function foldersOf(files: readonly string[]): string[] {
+  const folders = new Set<string>();
+  for (const file of files) {
+    let slash = file.lastIndexOf("/");
+    while (slash > 0) {
+      const folder = `${file.slice(0, slash)}/`;
+      if (folders.has(folder)) break;
+      folders.add(folder);
+      slash = file.lastIndexOf("/", slash - 1);
+    }
+  }
+  return [...folders].sort((a, b) => depthOf(a.slice(0, -1)) - depthOf(b.slice(0, -1)) || a.localeCompare(b));
+}
+
+/** The most files one folder mention lists. A listing is names only, so this stays small for a small model. */
+export const MAX_FOLDER_ENTRIES = 200;
+
 async function walkFiles(root: string, maxFiles: number): Promise<string[]> {
   const out: string[] = [];
   let visited = 0;
@@ -157,8 +175,18 @@ export async function resolveMentions(
     }
     try {
       const stat = await fs.stat(resolved.abs);
+      if (stat.isDirectory()) {
+        const listing = await folderListing(root, path.relative(await realRoot(root), resolved.abs).replace(/\\/g, "/"));
+        if (!listing) {
+          skipped.push({ path: mention, reason: "this folder has no files that can be listed." });
+          continue;
+        }
+        attachments.push({ name: `${mention.replace(/\/+$/, "")}/`, content: listing.text });
+        if (listing.more > 0) notes.push(`@${mention} has more files: only the first ${MAX_FOLDER_ENTRIES} names were attached.`);
+        continue;
+      }
       if (!stat.isFile()) {
-        skipped.push({ path: mention, reason: "this is a folder, not a file." });
+        skipped.push({ path: mention, reason: "this is not a file." });
         continue;
       }
       const picked = await readAttachment(resolved.abs);
@@ -182,6 +210,20 @@ export async function resolveMentions(
     }
   }
   return { attachments, skipped, notes };
+}
+
+/**
+ * The names of the files in a folder, as text. The files themselves are not read: the model
+ * opens the ones it needs with read_file. Only files the "@" list offers are named, so
+ * ignored, generated and protected files stay out.
+ */
+async function folderListing(root: string, rel: string): Promise<{ text: string; more: number } | null> {
+  const prefix = rel === "" ? "" : `${rel}/`;
+  const inside = (await listMentionableFiles(root)).filter((f) => f.startsWith(prefix));
+  if (inside.length === 0) return null;
+  const shown = inside.slice(0, MAX_FOLDER_ENTRIES);
+  const title = `Files in ${prefix || "the workspace root"} (${inside.length}):`;
+  return { text: redactSecrets(`${title}\n${shown.map((f) => `- ${f}`).join("\n")}\n`), more: inside.length - shown.length };
 }
 
 async function realRoot(root: string): Promise<string> {

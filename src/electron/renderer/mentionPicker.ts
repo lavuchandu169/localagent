@@ -1,4 +1,4 @@
-import { activeMention, applyMention, rankPaths, type ActiveMention } from "../../mentions.js";
+import { activeMention, applyMention, rankPaths, splitMentionPath, type ActiveMention } from "../../mentions.js";
 
 /** The next highlighted row after an arrow key. It wraps at both ends. */
 export function moveSelection(current: number, count: number, key: "ArrowDown" | "ArrowUp"): number {
@@ -89,15 +89,15 @@ export function createMentionPicker(deps: MentionPickerDeps): MentionPicker {
       row.id = `mention-option-${i}`;
       row.setAttribute("role", "option");
       row.className = "mention-option";
-      const slash = filePath.lastIndexOf("/");
+      const parts = splitMentionPath(filePath);
       const name = document.createElement("span");
       name.className = "mention-name";
-      name.textContent = filePath.slice(slash + 1);
+      name.textContent = parts.name;
       row.appendChild(name);
-      if (slash >= 0) {
+      if (parts.dir) {
         const dir = document.createElement("span");
         dir.className = "mention-dir";
-        dir.textContent = filePath.slice(0, slash);
+        dir.textContent = parts.dir;
         row.appendChild(dir);
       }
       // mousedown, not click: a click would first take the focus away from the text box.

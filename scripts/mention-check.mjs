@@ -95,6 +95,17 @@ try {
   const logText = await page.locator("#event-log").innerText();
   rec("the person is told the .env mention was skipped", /Could not attach @\.env/.test(logText), (logText.match(/Could not attach[^\n]*/)||[""])[0]);
   await page.screenshot({ path: path.join(outDir, "after-send.png") });
+  // A folder: the list offers it, and mentioning it sends the names of its files, not their text.
+  await input.fill(""); await input.pressSequentially("@tool"); await page.waitForSelector("#mention-list:not([hidden])");
+  rec("the list offers a folder, shown with a trailing slash", (await page.locator(".mention-name").allTextContents()).includes("tools/"));
+  await input.fill("what is in @src/tools/ ?");
+  await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  const before = received.length;
+  await input.press("Enter");
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 2, {timeout:20000});
+  const folderSent = received.slice(before).join("\n");
+  rec("the folder's file names reached the model", folderSent.includes("src/tools/readFile.ts"));
+  rec("the folder's file text did NOT reach the model", !folderSent.includes("export const x = 1"));
   // A session with no chosen folder runs in the home folder: nothing may be offered or read there.
   const ud2 = fs.mkdtempSync(path.join(os.tmpdir(), "la-mention-ud2-"));
   const app2 = await playwright._electron.launch({ executablePath: electronPath, args: [path.join(ROOT, "dist/electron/main.js"), `--user-data-dir=${ud2}`], cwd: ROOT, env });

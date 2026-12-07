@@ -363,7 +363,7 @@ Beyond the 10 curated models, the Model dropdown has a "Custom local model (Hugg
 
 ### Mention a file with @
 
-In the task box, type `@` and a few letters of a file name. A list of files from the workspace opens above the box. Use the arrow keys to move in the list. Press Enter or Tab to choose a file, or press Escape to close the list. You can also click a file. The chosen file becomes `@path/to/file` in your message. When you send the message, the app reads each mentioned file and sends its text to the model with your task.
+In the task box, type `@` and a few letters of a file name. A list of files and folders from the workspace opens above the box. A folder has a `/` at the end. Use the arrow keys to move in the list. Press Enter or Tab to choose a file, or press Escape to close the list. You can also click a file. The chosen file becomes `@path/to/file` in your message. When you send the message, the app reads each mentioned file and sends its text to the model with your task.
 
 - You can mention up to 5 files in one message. The app sends only the first 40,000 characters of a large file, and it tells you when it does this.
 - In a git workspace the list follows `.gitignore`, so build output and ignored folders do not fill it. In a folder that is not a git workspace, the app reads the folder itself.
@@ -371,7 +371,8 @@ In the task box, type `@` and a few letters of a file name. A list of files from
 - A file that you attach with the attach button and also mention is sent one time.
 - The app does not offer or send protected files: `.env` files, keys (`.pem`, `.key`, `id_rsa`), `.ssh`, `.aws`, and `.git`. It also does not follow a symbolic link that leads out of the workspace. If you type a protected path yourself, the app shows a line that says it did not attach the file.
 - The app removes secret-like text, for example `API_KEY=...`, from a file before it sends the file. This is the same rule as the `read_file` tool.
-- A mention can name text files only. A folder, an image, or a binary file is not sent.
+- A mention of a folder, for example `@src/tools/`, sends the names of the files in the folder, not their text. The model opens the files that it needs. The app sends the first 200 names and tells you when the folder has more. A folder that `.gitignore` excludes, such as `node_modules`, has no names to send.
+- A mention of a file can name text files only. An image or a binary file is not sent.
 - A file name that has a space in it cannot be mentioned. Use the attach button for such a file.
 - Text that looks like a mention but is not a file in the workspace, for example `@types/node`, stays as plain text. The app shows no error for it.
 
