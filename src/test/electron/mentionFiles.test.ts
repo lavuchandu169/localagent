@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { execFileSync } from "node:child_process";
-import { listMentionableFiles, resolveMentions, isTooBroadForMentions, MAX_MENTIONS, MAX_MENTION_CHARS } from "../../electron/mentionFiles.js";
+import { foldersOf, listMentionableFiles, resolveMentions, MAX_FOLDER_ENTRIES, isTooBroadForMentions, MAX_MENTIONS, MAX_MENTION_CHARS } from "../../electron/mentionFiles.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -97,8 +97,44 @@ console.log("resolveMentions:");
   check("a file that does not exist is not reported (it may be text such as @types/node)", r.skipped.length === 0);
 }
 {
-  const r = await resolveMentions(root, "@src and @image.png and @blob.bin");
-  check("a folder, an image, and a binary file are skipped", r.attachments.length === 0 && r.skipped.length === 3);
+  const r = await resolveMentions(root, "@image.png and @blob.bin");
+  check("an image and a binary file are skipped", r.attachments.length === 0 && r.skipped.length === 2);
+}
+console.log("folder mentions:");
+{
+  const r = await resolveMentions(root, "look in @src/");
+  const a = r.attachments[0];
+  check("a folder gives one attachment named with a trailing slash", r.attachments.length === 1 && a?.name === "src/");
+  check("the listing names the files inside", !!a && a.content.includes("- src/agent.ts") && a.content.includes("- src/tools/readFile.ts"));
+  check("the listing does not hold file contents", !!a && !a.content.includes("export const"));
+  check("the listing does not name files outside the folder", !!a && !a.content.includes("README.md"));
+  check("nothing was skipped", r.skipped.length === 0);
+}
+{
+  const r = await resolveMentions(root, "@src");
+  check("a folder without a trailing slash also works", r.attachments.length === 1 && r.attachments[0]?.name === "src/");
+}
+{
+  const r = await resolveMentions(root, "@node_modules/ and @.ssh/ and @.git/");
+  check("an ignored or protected folder is never listed", r.attachments.length === 0);
+}
+{
+  await fs.symlink(outside, path.join(root, "outlink"));
+  const r = await resolveMentions(root, "@outlink/");
+  check("a link to a folder outside the workspace is not listed", r.attachments.length === 0 && r.skipped.length === 1);
+  const abs = await resolveMentions(root, `@${outside}/`);
+  check("an absolute folder outside the workspace is refused", abs.attachments.length === 0 && abs.skipped.length === 1);
+}
+{
+  for (let i = 0; i < MAX_FOLDER_ENTRIES + 5; i++) await write(root, `many/f${String(i).padStart(4, "0")}.txt`, "x");
+  const r = await resolveMentions(root, "@many/");
+  const lines = (r.attachments[0]?.content ?? "").split("\n").filter((l) => l.startsWith("- "));
+  check("a big folder listing is capped", lines.length === MAX_FOLDER_ENTRIES);
+  check("the cap is reported", r.notes.length === 1);
+}
+{
+  const folders = foldersOf(["a/b/c.ts", "a/d.ts", "e.ts"]);
+  check("foldersOf lists each parent once, shallow first", JSON.stringify(folders) === JSON.stringify(["a/", "a/b/"]));
 }
 {
   const r = await resolveMentions(root, "@src/agent.ts", { alreadyAttached: [{ name: "agent.ts", content: "export const a = 1;\n" }] });

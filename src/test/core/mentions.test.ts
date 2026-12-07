@@ -1,4 +1,4 @@
-import { activeMention, applyMention, extractMentions, looksLikeFilePath, rankPaths } from "../../mentions.js";
+import { activeMention, applyMention, extractMentions, looksLikeFilePath, rankPaths, splitMentionPath } from "../../mentions.js";
 
 let failed = 0;
 function check(name: string, cond: boolean): void {
@@ -62,6 +62,13 @@ check("a path with a folder looks like a file", looksLikeFilePath("src/a.ts"));
 check("a name with an extension looks like a file", looksLikeFilePath("README.md"));
 check("a decorator does not look like a file", !looksLikeFilePath("Injectable"));
 check("a person's handle does not look like a file", !looksLikeFilePath("alice"));
+
+console.log("folders in the list:");
+check("a folder ranks by its own name", rankPaths("elec", ["src/electron/", "src/agent.ts"])[0] === "src/electron/");
+check("a folder path is split with its slash kept", same(splitMentionPath("src/electron/"), { name: "electron/", dir: "src" }));
+check("a file path is split as before", same(splitMentionPath("src/a.ts"), { name: "a.ts", dir: "src" }));
+check("a top folder has no parent", same(splitMentionPath("src/"), { name: "src/", dir: "" }));
+check("a folder mention keeps its slash", same(extractMentions("see @src/electron/ now"), ["src/electron/"]));
 
 if (failed > 0) {
   console.error(`${failed} check(s) failed`);

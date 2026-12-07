@@ -52,8 +52,10 @@ function isSubsequence(needle: string, haystack: string): boolean {
 /** A lower score is a better match. null means no match. */
 function scorePath(query: string, filePath: string): number | null {
   const path = filePath.toLowerCase();
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  const depth = path.split("/").length - 1;
+  // A folder ends with "/": its name is the last part before that.
+  const bare = path.endsWith("/") ? path.slice(0, -1) : path;
+  const name = bare.slice(bare.lastIndexOf("/") + 1);
+  const depth = bare.split("/").length - 1;
   if (query === "") return depth * 100 + path.length;
   if (name === query) return 0 + path.length / 1000;
   if (path === query) return 1;
@@ -90,6 +92,14 @@ export function applyMention(text: string, mention: ActiveMention, path: string)
     return { text: before + insert + after, caret: before.length + insert.length + 1 };
   }
   return { text: `${before}${insert} ${after}`, caret: before.length + insert.length + 1 };
+}
+
+/** Splits a listed path into the name to show and the folder it is in. A folder ("src/electron/") keeps its "/" on the name. */
+export function splitMentionPath(listed: string): { name: string; dir: string } {
+  const isFolder = listed.endsWith("/");
+  const bare = isFolder ? listed.slice(0, -1) : listed;
+  const slash = bare.lastIndexOf("/");
+  return { name: bare.slice(slash + 1) + (isFolder ? "/" : ""), dir: slash >= 0 ? bare.slice(0, slash) : "" };
 }
 
 /** True when a mention reads like a file (it has a folder or an extension), not a handle or a decorator such as "@Injectable". */
