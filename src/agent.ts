@@ -13,9 +13,12 @@ import type {
   PermissionMode,
   PermissionResponse,
   ProposedPlan,
+  Tool,
   ToolCall,
+  ToolResult,
 } from "./types.js";
 import { ProviderChatError } from "./types.js";
+import type { Change } from "diff";
 import { readOnlyToolRegistry, ToolRegistry, workerToolRegistry } from "./toolRegistry.js";
 import { PermissionEngine } from "./permissions.js";
 import { extractFilenameCandidates } from "./filenameCandidates.js";
@@ -1713,62 +1716,7 @@ export class AgentSession {
       }
     }
 
-    let decision = this.permissions.evaluate(call, tool.permission, this.opts.workspaceRoot);
-    if (
-      decision === "ALLOW" &&
-      call.name === "edit_file" &&
-      typeof call.arguments.path === "string" &&
-      !this.readPaths.has(call.arguments.path)
-    ) {
-      // A model can fabricate a whole-file rewrite instead of grounding in the
-      // real content — never let that auto-apply unreviewed, even in modes that
-      // otherwise auto-allow writes.
-      decision = "ASK";
-    }
-    // Final review Critical #2: permissions.ts's own evaluate() always
-    // returns ASK for a PROJECT_SCRIPT command (running a repo's own
-    // test runner) — this is the once-per-task override that lets a
-    // MODEL-issued run_command("npm test") stop asking after the
-    // first approval this task, same memo autoVerifyAfterEdit shares
-    // below. Without this, the model's own direct call was the one
-    // path the original H3 fix never covered.
-    //
-    // Code-review finding (see projectScriptApprovedThisTask's own doc
-    // comment): this used to gate on classifyCommand's PROJECT_SCRIPT
-    // *category* plus hasShellMetacharacters/hasEscapingArguments —
-    // which stops shell-metacharacter injection ("npm test; rm -rf ~")
-    // but not flag injection ("npm test --script-shell=./x.sh",
-    // "pytest -p evilplugin"), both of which classify as PROJECT_SCRIPT
-    // with no metacharacters and no escaping-argument shape. Requiring
-    // an exact match against KNOWN_VERIFY_COMMANDS instead closes that
-    // gap outright — a flag-injected variant simply isn't an exact
-    // match, full stop, regardless of what shape the injection takes.
-    if (decision === "ASK" && call.name === "run_command" && this.projectScriptApprovedThisTask && this.isApprovedVerifyCommand(String(call.arguments.command ?? ""))) {
-      decision = "ALLOW";
-    }
-    // A remembered command skips the prompt. Only ASK is lifted, so
-    // read-only mode's DENY stands, and a destructive command asks
-    // every time even if a rule somehow names it.
-    const commandText = call.name === "run_command" && typeof call.arguments.command === "string" ? call.arguments.command.trim() : null;
-    const rememberable = commandText !== null && isRememberableCommand(commandText);
-    if (decision === "ASK" && rememberable && !this.appliedWriteWithoutPrompt && this.canUseCommandRules() && this.allowedCommands.has(commandText)) {
-      decision = "ALLOW";
-    }
-    if (decision === "ALLOW" && tool.permission === "WRITE") {
-      // Reported for every unprompted change, not only the first:
-      // another session may have stored a new rule since the last one.
-      // The caller clears the workspace's stored rules for all sessions.
-      try {
-        await this.opts.onUnpromptedWrite?.();
-        this.appliedWriteWithoutPrompt = true;
-      } catch (err: any) {
-        // The rules could not be cleared, so this change must not go
-        // through unseen: ask for it instead.
-        console.warn(`[permissions] could not clear the workspace's command rules, asking for this change instead: ${err?.message ?? err}`);
-        decision = "ASK";
-      }
-    }
-    const canRemember = decision === "ASK" && rememberable && this.canUseCommandRules();
+    const { decision, canRemember, commandText } = await this.decidePermission(call, tool);
     const diff = await this.computeEditDiffForCall(call);
     yield { type: "permission.request", call, decision, ...(diff ? { diff } : {}), ...(canRemember ? { canRemember } : {}) };
 
@@ -1785,68 +1733,9 @@ export class AgentSession {
 
     let effectiveCall = call;
     if (decision === "ASK") {
-      const response = this.opts.onApprovalNeeded ? await this.opts.onApprovalNeeded(call) : { approved: false };
-      if (!response.approved) {
-        if (tool.permission === "WRITE") this.wroteThisTask = true;
-        this.messages.push({
-          role: "tool",
-          tool_call_id: call.id,
-          name: call.name,
-          content: JSON.stringify({ ok: false, error: "User rejected this action." }),
-        });
-        return;
-      }
-      // Only an exact KNOWN_VERIFY_COMMANDS match sets the memo —
-      // approving a flag-carrying variant once (e.g. "npm test
-      // --coverage") does NOT unlock "don't ask again" for anything,
-      // the same narrow trust boundary isApprovedVerifyCommand()
-      // enforces everywhere else.
-      if (call.name === "run_command" && this.isApprovedVerifyCommand(String(call.arguments.command ?? ""))) {
-        this.projectScriptApprovedThisTask = true;
-      }
-      if (response.remember && canRemember && commandText !== null) {
-        this.allowedCommands.add(commandText);
-        try {
-          await this.opts.onCommandRemembered?.(commandText);
-        } catch (err: any) {
-          console.warn(`[permissions] could not store the "always allow" rule: ${err?.message ?? err}`);
-        }
-      }
-      // A genuinely PARTIAL hunk selection rewrites the arguments actually
-      // handed to tool.execute below — the model's own turn history (the
-      // assistant message with its original tool_calls, already pushed
-      // above the per-call loop) is never touched. A full approval (no
-      // approvedHunkIds, or one covering every hunk) leaves effectiveCall
-      // exactly equal to call — byte-for-byte today's existing behavior.
-      if (call.name === "edit_file" && diff && response.approvedHunkIds) {
-        const segments = groupDiffIntoSegments(diff);
-        const allHunkIds = new Set(segments.filter((s) => s.kind === "hunk").map((s) => (s.kind === "hunk" ? s.id : -1)));
-        const approvedSet = new Set(response.approvedHunkIds);
-        const isPartial = [...allHunkIds].some((id) => !approvedSet.has(id));
-        if (isPartial) {
-          // diff is only ever set (see computeEditDiffForCall) once
-          // call.arguments.path is already confirmed to be a string, so
-          // this branch is structurally unreachable today — it exists so
-          // that IF that invariant is ever violated, a partial selection
-          // fails CLOSED (denies the call) instead of silently falling
-          // through to executing the model's full, unapproved content.
-          if (typeof call.arguments.path !== "string") {
-            this.messages.push({
-              role: "tool",
-              tool_call_id: call.id,
-              name: call.name,
-              content: JSON.stringify({ ok: false, error: "Could not determine which content to write for a partial approval." }),
-            });
-            return;
-          }
-          const mergedContent = applyHunkSelection(segments, approvedSet);
-          effectiveCall = { ...call, arguments: { ...call.arguments, content: mergedContent } };
-          yield {
-            type: "status",
-            message: `Applying ${approvedSet.size} of ${allHunkIds.size} proposed changes to ${call.arguments.path} — the rest were left as-is.`,
-          };
-        }
-      }
+      const approved = yield* this.askForApproval(call, tool, diff, canRemember, commandText);
+      if (!approved) return;
+      effectiveCall = approved;
     }
 
     // The user's before_tool hooks have the last word on a call that is otherwise about to run.
@@ -1887,27 +1776,7 @@ export class AgentSession {
     yield* this.pumpHelperEvents(running);
     const result = await running;
     yield { type: "tool.result", call, result };
-    if (call.name === "run_command") this.lastCommandFailedThisTask = !result.ok;
-    if (result.ok && call.name === "grep") this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
-    if (result.ok && (call.name === "edit_file" || call.name === "delete_file")) this.groundedTextThisTask += `${JSON.stringify(effectiveCall.arguments.path ?? "")}\n`;
-    if (call.name === "delegate_work" && result.ok) {
-      const files = (result.output as { changedFiles?: string[] } | null)?.changedFiles ?? [];
-      yield { type: "status", message: `The helper finished. It changed ${files.length} ${files.length === 1 ? "file" : "files"}.` };
-    }
-    if (call.name === "delegate_task" && result.ok) {
-      const steps = (result.output as { toolCalls?: number } | null)?.toolCalls ?? 0;
-      yield { type: "status", message: `The helper finished after ${steps} file ${steps === 1 ? "lookup" : "lookups"}.` };
-    }
-    // A write that actually succeeded clears any earlier denial's grace
-    // period — the model has now demonstrably completed a real write
-    // this task, so a LATER final turn describing yet more files in
-    // prose deserves a fresh nudge, not leftover suppression from an
-    // unrelated earlier denial.
-    if (tool.permission === "WRITE" && result.ok) {
-      this.wroteThisTask = false;
-      this.anyWriteSucceededThisTask = true;
-      this.writeSucceededSinceLastVerify = true;
-    }
+    yield* this.recordToolOutcome(call, effectiveCall, tool, result);
 
     const hookNotes = await runAfterHooks(this.hooks, effectiveCall, result, this.opts.workspaceRoot, { signal: this.abortController?.signal });
     for (const note of hookNotes) yield { type: "status", message: `Your hook after ${call.name}: ${note}` };
@@ -2089,5 +1958,168 @@ export class AgentSession {
         }
       : { type: "done", success: true, summary: turn.content };
     return "end";
+  }
+
+  /**
+   * Decides what happens to one tool call under the current permission mode: ALLOW, ASK or DENY. Starts
+   * from the mode's own rule, then applies the overrides: an unread file is never auto-edited, a verify
+   * command already approved this task, a command the person chose to always allow, and an unprompted
+   * write that must be reported first. `canRemember` says the approval card may offer "always allow".
+   */
+  private async decidePermission(call: ToolCall, tool: Tool): Promise<{ decision: PermissionDecision; canRemember: boolean; commandText: string | null }> {
+    let decision = this.permissions.evaluate(call, tool.permission, this.opts.workspaceRoot);
+    if (
+      decision === "ALLOW" &&
+      call.name === "edit_file" &&
+      typeof call.arguments.path === "string" &&
+      !this.readPaths.has(call.arguments.path)
+    ) {
+      // A model can fabricate a whole-file rewrite instead of grounding in the
+      // real content — never let that auto-apply unreviewed, even in modes that
+      // otherwise auto-allow writes.
+      decision = "ASK";
+    }
+    // Final review Critical #2: permissions.ts's own evaluate() always
+    // returns ASK for a PROJECT_SCRIPT command (running a repo's own
+    // test runner) — this is the once-per-task override that lets a
+    // MODEL-issued run_command("npm test") stop asking after the
+    // first approval this task, same memo autoVerifyAfterEdit shares
+    // below. Without this, the model's own direct call was the one
+    // path the original H3 fix never covered.
+    //
+    // Code-review finding (see projectScriptApprovedThisTask's own doc
+    // comment): this used to gate on classifyCommand's PROJECT_SCRIPT
+    // *category* plus hasShellMetacharacters/hasEscapingArguments —
+    // which stops shell-metacharacter injection ("npm test; rm -rf ~")
+    // but not flag injection ("npm test --script-shell=./x.sh",
+    // "pytest -p evilplugin"), both of which classify as PROJECT_SCRIPT
+    // with no metacharacters and no escaping-argument shape. Requiring
+    // an exact match against KNOWN_VERIFY_COMMANDS instead closes that
+    // gap outright — a flag-injected variant simply isn't an exact
+    // match, full stop, regardless of what shape the injection takes.
+    if (decision === "ASK" && call.name === "run_command" && this.projectScriptApprovedThisTask && this.isApprovedVerifyCommand(String(call.arguments.command ?? ""))) {
+      decision = "ALLOW";
+    }
+    // A remembered command skips the prompt. Only ASK is lifted, so
+    // read-only mode's DENY stands, and a destructive command asks
+    // every time even if a rule somehow names it.
+    const commandText = call.name === "run_command" && typeof call.arguments.command === "string" ? call.arguments.command.trim() : null;
+    const rememberable = commandText !== null && isRememberableCommand(commandText);
+    if (decision === "ASK" && rememberable && !this.appliedWriteWithoutPrompt && this.canUseCommandRules() && this.allowedCommands.has(commandText)) {
+      decision = "ALLOW";
+    }
+    if (decision === "ALLOW" && tool.permission === "WRITE") {
+      // Reported for every unprompted change, not only the first:
+      // another session may have stored a new rule since the last one.
+      // The caller clears the workspace's stored rules for all sessions.
+      try {
+        await this.opts.onUnpromptedWrite?.();
+        this.appliedWriteWithoutPrompt = true;
+      } catch (err: any) {
+        // The rules could not be cleared, so this change must not go
+        // through unseen: ask for it instead.
+        console.warn(`[permissions] could not clear the workspace's command rules, asking for this change instead: ${err?.message ?? err}`);
+        decision = "ASK";
+      }
+    }
+    const canRemember = decision === "ASK" && rememberable && this.canUseCommandRules();
+    return { decision, canRemember, commandText };
+  }
+
+  /**
+   * Asks the person to approve a call, and applies what they answered: remembers a command, and, for a
+   * partly approved edit, rewrites the call to the approved hunks only. Returns the call to run, or null
+   * when the call was rejected or could not be applied (its reply is already in the conversation).
+   */
+  private async *askForApproval(call: ToolCall, tool: Tool, diff: Change[] | undefined, canRemember: boolean, commandText: string | null): AsyncGenerator<AgentEvent, ToolCall | null> {
+    let effectiveCall = call;
+    const response = this.opts.onApprovalNeeded ? await this.opts.onApprovalNeeded(call) : { approved: false };
+    if (!response.approved) {
+      if (tool.permission === "WRITE") this.wroteThisTask = true;
+      this.messages.push({
+        role: "tool",
+        tool_call_id: call.id,
+        name: call.name,
+        content: JSON.stringify({ ok: false, error: "User rejected this action." }),
+      });
+      return null;
+    }
+    // Only an exact KNOWN_VERIFY_COMMANDS match sets the memo —
+    // approving a flag-carrying variant once (e.g. "npm test
+    // --coverage") does NOT unlock "don't ask again" for anything,
+    // the same narrow trust boundary isApprovedVerifyCommand()
+    // enforces everywhere else.
+    if (call.name === "run_command" && this.isApprovedVerifyCommand(String(call.arguments.command ?? ""))) {
+      this.projectScriptApprovedThisTask = true;
+    }
+    if (response.remember && canRemember && commandText !== null) {
+      this.allowedCommands.add(commandText);
+      try {
+        await this.opts.onCommandRemembered?.(commandText);
+      } catch (err: any) {
+        console.warn(`[permissions] could not store the "always allow" rule: ${err?.message ?? err}`);
+      }
+    }
+    // A genuinely PARTIAL hunk selection rewrites the arguments actually
+    // handed to tool.execute below — the model's own turn history (the
+    // assistant message with its original tool_calls, already pushed
+    // above the per-call loop) is never touched. A full approval (no
+    // approvedHunkIds, or one covering every hunk) leaves effectiveCall
+    // exactly equal to call — byte-for-byte today's existing behavior.
+    if (call.name === "edit_file" && diff && response.approvedHunkIds) {
+      const segments = groupDiffIntoSegments(diff);
+      const allHunkIds = new Set(segments.filter((s) => s.kind === "hunk").map((s) => (s.kind === "hunk" ? s.id : -1)));
+      const approvedSet = new Set(response.approvedHunkIds);
+      const isPartial = [...allHunkIds].some((id) => !approvedSet.has(id));
+      if (isPartial) {
+        // diff is only ever set (see computeEditDiffForCall) once
+        // call.arguments.path is already confirmed to be a string, so
+        // this branch is structurally unreachable today — it exists so
+        // that IF that invariant is ever violated, a partial selection
+        // fails CLOSED (denies the call) instead of silently falling
+        // through to executing the model's full, unapproved content.
+        if (typeof call.arguments.path !== "string") {
+          this.messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            name: call.name,
+            content: JSON.stringify({ ok: false, error: "Could not determine which content to write for a partial approval." }),
+          });
+          return null;
+        }
+        const mergedContent = applyHunkSelection(segments, approvedSet);
+        effectiveCall = { ...call, arguments: { ...call.arguments, content: mergedContent } };
+        yield {
+          type: "status",
+          message: `Applying ${approvedSet.size} of ${allHunkIds.size} proposed changes to ${call.arguments.path} — the rest were left as-is.`,
+        };
+      }
+    }
+    return effectiveCall;
+  }
+
+  /** What a finished tool call changes in this session's own bookkeeping, and what the person is told about it. */
+  private async *recordToolOutcome(call: ToolCall, effectiveCall: ToolCall, tool: Tool, result: ToolResult): AsyncGenerator<AgentEvent> {
+    if (call.name === "run_command") this.lastCommandFailedThisTask = !result.ok;
+    if (result.ok && call.name === "grep") this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
+    if (result.ok && (call.name === "edit_file" || call.name === "delete_file")) this.groundedTextThisTask += `${JSON.stringify(effectiveCall.arguments.path ?? "")}\n`;
+    if (call.name === "delegate_work" && result.ok) {
+      const files = (result.output as { changedFiles?: string[] } | null)?.changedFiles ?? [];
+      yield { type: "status", message: `The helper finished. It changed ${files.length} ${files.length === 1 ? "file" : "files"}.` };
+    }
+    if (call.name === "delegate_task" && result.ok) {
+      const steps = (result.output as { toolCalls?: number } | null)?.toolCalls ?? 0;
+      yield { type: "status", message: `The helper finished after ${steps} file ${steps === 1 ? "lookup" : "lookups"}.` };
+    }
+    // A write that actually succeeded clears any earlier denial's grace
+    // period — the model has now demonstrably completed a real write
+    // this task, so a LATER final turn describing yet more files in
+    // prose deserves a fresh nudge, not leftover suppression from an
+    // unrelated earlier denial.
+    if (tool.permission === "WRITE" && result.ok) {
+      this.wroteThisTask = false;
+      this.anyWriteSucceededThisTask = true;
+      this.writeSucceededSinceLastVerify = true;
+    }
   }
 }
