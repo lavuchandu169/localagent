@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
-import { expandCommand, loadCustomCommands, parseSlashCommand, resolveSlashCommand } from "../../slashCommands.js";
+import { editCommandParts, editTask, expandCommand, loadCustomCommands, parseSlashCommand, resolveSlashCommand } from "../../slashCommands.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -94,6 +94,26 @@ try {
 } finally {
   await fs.rm(dir, { recursive: true, force: true });
   await fs.rm(outside, { recursive: true, force: true });
+}
+
+console.log("/edit:");
+{
+  const parts = editCommandParts("src/app.ts:10-30 make this function async");
+  check("the file with lines, and the instruction", parts?.target === "src/app.ts:10-30" && parts?.instruction === "make this function async");
+  check("a file without lines works", editCommandParts("src/app.ts rename x to y")?.target === "src/app.ts");
+  check("no instruction is refused", editCommandParts("src/app.ts") === null);
+  check("no file is refused", editCommandParts("make it faster") === null);
+  check("a folder is refused", editCommandParts("src/ make it faster") === null);
+  const withLines = editTask({ target: "src/app.ts:10-30", instruction: "make this async" });
+  check("the task names the lines and the request", withLines.includes("lines 10 to 30 of src/app.ts") && withLines.includes("make this async"));
+  check("the task tells the model to keep the rest of the file", withLines.includes("old_string and new_string") && withLines.includes("Do not change any other file"));
+  check("the task for a whole file does not mention lines", !/lines \d+ to/.test(editTask({ target: "src/app.ts", instruction: "x y" })));
+  const r = await resolveSlashCommand("/edit src/app.ts:5 add a comment", undefined);
+  check("/edit resolves to a task", r.kind === "task" && r.command === "edit" && r.task.includes("lines 5 to 5 of src/app.ts"));
+  const bad = await resolveSlashCommand("/edit src/app.ts", undefined);
+  check("/edit with no instruction shows how to use it", bad.kind === "message" && bad.text.includes("/edit src/app.ts:10-30"));
+  const help = await resolveSlashCommand("/help", undefined);
+  check("/help lists /edit", help.kind === "message" && help.text.includes("/edit"));
 }
 
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);

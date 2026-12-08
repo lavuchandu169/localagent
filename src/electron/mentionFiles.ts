@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AttachedText } from "../types.js";
-import { extractMentions } from "../mentions.js";
+import { extractMentions, MAX_RANGE_LINES, parseRangeMention } from "../mentions.js";
 import { isProtectedPath, redactSecrets } from "../protected.js";
 import { resolveWithinWorkspace } from "../workspacePath.js";
 import { readAttachment } from "./attachments.js";
@@ -157,7 +157,14 @@ export async function resolveMentions(
     // One line for all of them: a message with thousands of "@" must not give thousands of lines.
     skipped.push({ path: `${mentioned.length - MAX_MENTIONS} more`, reason: `only ${MAX_MENTIONS} files can be mentioned in one message.` });
   }
-  for (const mention of mentioned.slice(0, MAX_MENTIONS)) {
+  for (const typed of mentioned.slice(0, MAX_MENTIONS)) {
+    // "@src/a.ts:10-30" names a file and some of its lines. Every check below runs on the file name alone.
+    const range = parseRangeMention(typed);
+    const mention = range ? range.path : typed;
+    if (range && (range.start < 1 || range.end < range.start || range.end - range.start + 1 > MAX_RANGE_LINES)) {
+      skipped.push({ path: typed, reason: `a line range runs from line 1 up, and holds at most ${MAX_RANGE_LINES} lines.` });
+      continue;
+    }
     // A protected name is refused on the name as typed, before any file is touched.
     if (isProtectedPath(mention.replace(/\\/g, "/"))) {
       skipped.push({ path: mention, reason: "this is a protected file (keys, secrets, .env, .git)." });
@@ -175,6 +182,10 @@ export async function resolveMentions(
     }
     try {
       const stat = await fs.stat(resolved.abs);
+      if (stat.isDirectory() && range) {
+        skipped.push({ path: typed, reason: "a line range needs a file, not a folder." });
+        continue;
+      }
       if (stat.isDirectory()) {
         const listing = await folderListing(root, path.relative(await realRoot(root), resolved.abs).replace(/\\/g, "/"));
         if (!listing) {
@@ -195,9 +206,21 @@ export async function resolveMentions(
         continue;
       }
       // A file the person also picked with the attach button has the same name (without its folder) and the same text.
-      if ((options.alreadyAttached ?? []).some((a) => a.name === path.basename(mention) && a.content === picked.content)) continue;
+      if (!range && (options.alreadyAttached ?? []).some((a) => a.name === path.basename(mention) && a.content === picked.content)) continue;
       // The same redaction read_file applies, because the text goes to the model, which may be in the cloud.
       let content = redactSecrets(picked.content);
+      if (range) {
+        const lines = content.split("\n");
+        if (lines[lines.length - 1] === "") lines.pop(); // the text after the last line break is not a line
+        if (range.start > lines.length) {
+          skipped.push({ path: typed, reason: `the file has only ${lines.length} ${lines.length === 1 ? "line" : "lines"}.` });
+          continue;
+        }
+        const end = Math.min(range.end, lines.length);
+        // Numbered, so the model can name the lines it changes and the person can check them.
+        attachments.push({ name: `${mention}:${range.start}-${end}`, content: lines.slice(range.start - 1, end).map((line, i) => `${range.start + i}: ${line}`).join("\n") + "\n" });
+        continue;
+      }
       if (content.length > MAX_MENTION_CHARS) {
         content = `${content.slice(0, MAX_MENTION_CHARS)}\n…truncated…\n`;
         notes.push(`@${mention} is large: only its first ${MAX_MENTION_CHARS.toLocaleString("en-US")} characters were attached.`);

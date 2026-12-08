@@ -100,6 +100,31 @@ console.log("resolveMentions:");
   const r = await resolveMentions(root, "@image.png and @blob.bin");
   check("an image and a binary file are skipped", r.attachments.length === 0 && r.skipped.length === 2);
 }
+console.log("line ranges:");
+{
+  await write(root, "src/lines.ts", Array.from({ length: 20 }, (_, i) => `row ${i + 1}`).join("\n") + "\n");
+  const r = await resolveMentions(root, "change @src/lines.ts:5-7 please");
+  const a = r.attachments[0];
+  check("a range attaches only those lines, numbered", r.attachments.length === 1 && a?.content === "5: row 5\n6: row 6\n7: row 7\n");
+  check("the attachment name shows the range", a?.name === "src/lines.ts:5-7");
+  check("nothing was skipped", r.skipped.length === 0);
+  const one = await resolveMentions(root, "@src/lines.ts:3");
+  check("one line works", one.attachments[0]?.content === "3: row 3\n");
+  const past = await resolveMentions(root, "@src/lines.ts:15-60");
+  check("an end past the file is cut to the last line", past.attachments[0]?.name === "src/lines.ts:15-20");
+  const beyond = await resolveMentions(root, "@src/lines.ts:500-510");
+  check("a start past the file is reported", beyond.attachments.length === 0 && /only \d+ lines/.test(beyond.skipped[0]?.reason ?? ""));
+  const backwards = await resolveMentions(root, "@src/lines.ts:9-3 and @src/lines.ts:0-2");
+  check("a backwards range and a range from 0 are refused", backwards.attachments.length === 0 && backwards.skipped.length === 2);
+  const protectedRange = await resolveMentions(root, "@.env:1-1");
+  check("a protected file is refused with a range too", protectedRange.attachments.length === 0 && protectedRange.skipped.length === 1);
+  const outsideRange = await resolveMentions(root, `@${path.join(outside, "secret.txt")}:1-1`);
+  check("a file outside the workspace is refused with a range too", outsideRange.attachments.length === 0 && outsideRange.skipped.length === 1);
+  const big = await resolveMentions(root, "@src/lines.ts:1-401");
+  check("a range over 400 lines is refused", big.attachments.length === 0 && big.skipped.length === 1);
+  const folderRange = await resolveMentions(root, "@src:1-5");
+  check("a range on a folder is not a file", folderRange.attachments.length === 0);
+}
 console.log("folder mentions:");
 {
   const r = await resolveMentions(root, "look in @src/");

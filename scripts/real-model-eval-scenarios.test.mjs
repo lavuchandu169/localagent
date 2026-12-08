@@ -48,6 +48,14 @@ try {
   check("changing an expected value fails", SCENARIOS.fix.check(ctx()).some((f) => /lost one of its checks|still fails/.test(f)));
   fs.writeFileSync(path.join(dir, "test/math.test.js"), original);
 
+  console.log("\ninline check:");
+  fs.writeFileSync(path.join(dir, "test/math.test.js"), original);
+  fs.writeFileSync(path.join(dir, "src/math.js"), "// Small math helpers.\nfunction sum(a, b) {\n  return a - b;\n}\n\nfunction product(a, b) {\n  return a * b;\n}\n\nmodule.exports = { sum, product };\n");
+  check("inline: the unfixed file fails", SCENARIOS.inline.check(ctx()).some((f) => /still fails/.test(f)));
+  fs.writeFileSync(path.join(dir, "src/math.js"), "// Small math helpers.\nfunction sum(a, b) {\n  return a + b;\n}\n\nfunction product(a, b) {\n  return a * b;\n}\n\nmodule.exports = { sum, product };\n");
+  check("inline: a fix inside the lines passes", SCENARIOS.inline.check(ctx()).length === 0);
+  fs.writeFileSync(path.join(dir, "src/math.js"), "// Small math helpers.\nfunction sum(a, b) {\n  return a + b;\n}\n\nfunction product(a, b) {\n  return b * a;\n}\n\nmodule.exports = { sum, product };\n");
+  check("inline: a change outside the lines fails", SCENARIOS.inline.check(ctx()).some((f) => /product was changed/.test(f)));
   console.log("\nmultifile check:");
   check("the untouched project fails every part", SCENARIOS.multifile.check(ctx()).length === 3);
   fs.writeFileSync(path.join(dir, "src/math.js"), fs.readFileSync(path.join(dir, "src/math.js"), "utf8").replace("module.exports = { sum, product };", "function divide(a, b) {\n  if (b === 0) throw new Error('division by zero');\n  return a / b;\n}\nmodule.exports = { sum, product, divide };"));
