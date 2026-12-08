@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { execFileSync } from "node:child_process";
-import { CodeIndex, chunkText, formatHits, indexFor, MAX_RESULT_CHARS, tokenize } from "../../codeSearch.js";
+import { CodeIndex, chunkText, formatHits, indexFor, isRealFileInside, MAX_RESULT_CHARS, tokenize } from "../../codeSearch.js";
 import { searchCodeTool } from "../../tools/searchCode.js";
 
 let failures = 0;
@@ -92,6 +92,16 @@ try {
   check("a link out of the workspace is never followed", leak.ok && (leak.output as { files: string[] }).files.length === 0);
   const bin = await searchCodeTool.execute({ query: "hunter" }, ctx);
   check("a file with a NUL byte is not searched", bin.ok && (bin.output as { files: string[] }).files.every((f) => !f.startsWith("blob.dat")));
+  await fs.writeFile(path.join(root, "src/long.js"), `const filler = "${"x".repeat(354)}"; const API_KEY = "sk-live-abcdefghijklmnopqrstuvwxyz0123456789";\n`);
+  const cut = await indexFor(root);
+  const longHit = cut.search("filler api key")[0];
+  check("a secret near a cut line is redacted in the index, not half-cut", !!longHit && !/sk-live|abcdefghij/.test(longHit.text));
+  const realRoot = await fs.realpath(root);
+  check("a normal file is inside", await isRealFileInside(realRoot, root, "src/retry.js"));
+  check("a path through a link out of the workspace is not", !(await isRealFileInside(realRoot, root, "link/leak.txt")));
+  check("a file that does not exist is not", !(await isRealFileInside(realRoot, root, "src/none.js")));
+  await fs.symlink(path.join(root, ".env"), path.join(root, "src/innocent.txt"));
+  check("a link to a protected file is not", !(await isRealFileInside(realRoot, root, "src/innocent.txt")));
   const empty = await searchCodeTool.execute({ query: "   " }, ctx);
   check("an empty query is an error the model can read", !empty.ok && /needs a query/.test(empty.error ?? ""));
   const before = await indexFor(root);

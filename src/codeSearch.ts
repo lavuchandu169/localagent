@@ -161,6 +161,21 @@ async function signatureOf(root: string, files: readonly string[]): Promise<stri
 }
 
 /**
+ * True when the file, after every link in its path is followed, is still inside the workspace and is
+ * not a protected file. The file list never holds a link, but a check here does not depend on that.
+ */
+export async function isRealFileInside(realRoot: string, root: string, rel: string): Promise<boolean> {
+  try {
+    const real = await fs.realpath(path.join(root, rel));
+    const inside = path.relative(realRoot, real);
+    if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) return false;
+    return !isProtectedPath(inside.split(path.sep).join("/"));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The index of a workspace, built on first use and rebuilt when a file changes. Protected files
  * (keys, .env, .git), binary files, ignored files and symbolic links are never read.
  */
@@ -171,16 +186,19 @@ export async function indexFor(root: string): Promise<CodeIndex> {
   const cached = cache.get(key);
   if (cached && cached.signature === signature) return cached.index;
   const index = new CodeIndex();
+  const realRoot = await fs.realpath(root).catch(() => path.resolve(root));
   let total = 0;
   for (const rel of files) {
     if (total > MAX_TOTAL_BYTES) break;
+    if (!(await isRealFileInside(realRoot, root, rel))) continue;
     try {
       const st = await fs.lstat(path.join(root, rel));
       if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
       const buf = await fs.readFile(path.join(root, rel));
       if (buf.subarray(0, 4096).includes(0)) continue; // a NUL byte: not a text file
       total += buf.length;
-      index.addFile(rel, buf.toString("utf8"));
+      // Redacted before it is cut into chunks and before long lines are shortened, so a secret never sits half-cut in the index.
+      index.addFile(rel, redactSecrets(buf.toString("utf8")));
     } catch {
       // A file that cannot be read now is left out.
     }
