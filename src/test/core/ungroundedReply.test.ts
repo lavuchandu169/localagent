@@ -74,6 +74,11 @@ try {
     check("is accepted when the model did read the file", !r2.events.some((e) => e.type === "status" && e.message.includes("has not read")));
     const r3 = await run(root, [final("The file src/payments/retry.js sets MAX_ATTEMPTS.")], "Where is the retry code?");
     check("a short answer with no code block is accepted without a read", !r3.events.some((e) => e.type === "status" && e.message.includes("has not read")));
+    const prose = "The retry logic is in src/payments/retry.js. It tries 3 times.";
+    const r5 = await run(root, [toolCall("list_directory", { path: "src" }), final(prose), toolCall("read_file", { path: "src/payments/retry.js" }), final("It tries 4 times.")], "How does payment retry work in this project?");
+    check("a prose answer about this project is sent back when the file was only listed", r5.events.some((e) => e.type === "status" && e.message.includes("has not read")) && r5.done?.summary === "It tries 4 times.");
+    const r6 = await run(root, [final(prose)], "How does payment retry work?");
+    check("a prose answer to a question that does not say 'this project' is accepted", !r6.events.some((e) => e.type === "status" && e.message.includes("has not read")));
     const r4 = await run(root, [final(fenced), final(fenced)], "q");
     check("is sent back only once", r4.events.filter((e) => e.type === "status" && e.message.includes("has not read")).length === 1);
   }

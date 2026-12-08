@@ -1879,8 +1879,10 @@ export class AgentSession {
     }
 
     // An answer that shows code from a real project file the model never read is written
-    // from memory, so it is wrong in the details (seen with a 3B model). It is sent back once.
-    if (this.unreadFileNudgesThisTask < 1 && this.opts.hasWorkspace !== false && containsFencedCode(turn.content)) {
+    // from memory, so it is wrong in the details (seen with a 3B model). The same holds for a
+    // question about "this project": the 3B model saw retry.js in a folder listing, never opened
+    // it, and answered "three attempts, 10 seconds" (the file says 4 and 250 ms). It is sent back once.
+    if (this.unreadFileNudgesThisTask < 1 && this.opts.hasWorkspace !== false && (containsFencedCode(turn.content) || asksAboutThisProject(task))) {
       const unread = (await existingPathsNamedIn(turn.content, this.opts.workspaceRoot)).filter((p) => !this.readPaths.has(p) && !this.groundedTextThisTask.includes(p));
       if (unread.length > 0) {
         this.unreadFileNudgesThisTask++;
