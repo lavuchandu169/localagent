@@ -160,6 +160,7 @@ export const SCENARIOS = {
 // test command are approved. Every other request is refused and listed in the result.
 const TEST_COMMAND = /^(?:node\s+test\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.js|(?:npm|pnpm)\s+(?:run\s+)?test)\s*$/;
 export function isSafeForEval(call) {
+  if (call.name === "load_skill") return call.arguments?.id === "project-instructions" || call.arguments?.name === "project-instructions"; // read-only: the app's own way to show AGENTS.md
   if (call.name === "edit_file") return true; // the workspace is the temporary copy; the path check keeps it inside
   if (call.name === "run_command") return typeof call.arguments?.command === "string" && TEST_COMMAND.test(call.arguments.command.trim());
   return false;
