@@ -64,7 +64,7 @@ try {
     check("the role's brief follows", sys.includes("Your role is planner"));
     check("the instructions say a role gives no extra tools", sys.includes("does not give you more tools"));
     const tools = (r.provider.receivedRequests[1]!.tools ?? []).map((t) => t.name);
-    check("a role does not add tools: the helper is still read-only", tools.length === 4 && !tools.includes("edit_file") && !tools.includes("run_command"));
+    check("a role does not add tools: the helper is still read-only", tools.length === 5 && !tools.includes("edit_file") && !tools.includes("run_command"));
     check("the helper's answer comes back", r.session.getMessages().some((m) => m.role === "tool" && m.content.includes("1. Edit a.ts.")));
   }
   {

@@ -52,7 +52,7 @@ try {
       .availableTools()
       .map((t) => t.name)
       .sort();
-    check("the helper's tools are the read and search tools only", JSON.stringify(names) === JSON.stringify(["find_files", "grep", "list_directory", "read_file"]));
+    check("the helper's tools are the read and search tools only", JSON.stringify(names) === JSON.stringify(["find_files", "grep", "list_directory", "read_file", "search_code"]));
     check("every helper tool is read-only", readOnlyToolRegistry().availableTools().every((t) => t.permission === "READ"));
   }
   {

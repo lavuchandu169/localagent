@@ -46,7 +46,7 @@ try {
   check("the three delegate tools come with the delegate option", ["delegate_task", "delegate_tasks", "delegate_work"].every((n) => defaultToolRegistry(() => [], { delegate: true }).get(n) !== undefined));
   check("none of them is offered by default", ["delegate_task", "delegate_tasks", "delegate_work"].every((n) => defaultToolRegistry().get(n) === undefined));
   const workerTools = workerToolRegistry().availableTools().map((t) => t.name).sort().join();
-  check("a worker has read, search, edit, delete and run, and nothing else", workerTools === "delete_file,edit_file,find_files,grep,list_directory,read_file,run_command");
+  check("a worker has read, search, edit, delete and run, and nothing else", workerTools === "delete_file,edit_file,find_files,grep,list_directory,read_file,run_command,search_code");
   check("delegate_work is a WRITE tool", delegateWorkTool.permission === "WRITE");
   check("delegate_tasks is read-only", delegateTasksTool.permission === "READ");
   check("a delegate_tasks call reads as a count", summarizeToolCall("delegate_tasks", { tasks: [{ task: "a" }, { task: "b" }] }, false) === "Researching in parallel 2 questions");
