@@ -77,3 +77,16 @@ export function applyOldStringReplace(
   const newContent = content.split(oldString).join(newString);
   return { ok: true, newContent };
 }
+
+/**
+ * A small model sometimes writes a whole file as ONE line with the two characters backslash and "n"
+ * where each line break belongs (it escapes the text twice). Written as it is, a source file
+ * becomes one line of invalid code. A real file has line breaks, so text with none and with
+ * several literal "\n" sequences is read as double-escaped, and the sequences become real breaks.
+ * Text that already has a line break, or that has fewer than three, is never changed.
+ */
+export function repairDoubleEscapedNewlines(content: string): string {
+  if (content.includes("\n")) return content;
+  if ((content.match(/\\n/g) ?? []).length < 3) return content;
+  return content.replace(/\\([nt"])/g, (_m, ch: string) => (ch === "n" ? "\n" : ch === "t" ? "\t" : '"'));
+}

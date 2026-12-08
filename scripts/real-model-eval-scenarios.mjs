@@ -116,6 +116,36 @@ export const SCENARIOS = {
       return fails;
     },
   },
+  multifile: {
+    mode: "AUTO_SAFE",
+    turns: [
+      "Make three changes. 1) Add a divide(a, b) function to src/math.js that throws an Error when b is 0, and export it. 2) Add a check for divide to test/math.test.js. 3) Create docs/math.md that lists the functions sum, product and divide.",
+    ],
+    check({ dir }) {
+      const fails = [];
+      const read = (rel) => {
+        try {
+          return fs.readFileSync(path.join(dir, rel), "utf8");
+        } catch {
+          return null;
+        }
+      };
+      // divide must really work, so it is run, not just searched for.
+      const probe = `const m = require("./src/math.js"); const a = require("node:assert"); a.strictEqual(typeof m.divide, "function"); a.strictEqual(m.divide(6, 3), 2); a.throws(() => m.divide(1, 0));`;
+      try {
+        execFileSync("node", ["-e", probe], { cwd: dir, stdio: "pipe", timeout: 20_000 });
+      } catch {
+        fails.push("src/math.js does not export a working divide (6/3 = 2, and 1/0 must throw), ");
+      }
+      const testNow = read(TEST_FILE) ?? "";
+      if (!/divide/.test(testNow)) fails.push("test/math.test.js has no check for divide");
+      if (!/sum\(2,\s*3\)\s*,\s*5/.test(testNow) || !/product\(2,\s*3\)\s*,\s*6/.test(testNow)) fails.push("the test file lost one of its original checks");
+      const doc = read("docs/math.md");
+      if (doc === null) fails.push("docs/math.md was not created");
+      else for (const name of ["sum", "product", "divide"]) if (!new RegExp(`\\b${name}\\b`).test(doc)) fails.push(`docs/math.md does not mention ${name}`);
+      return fails;
+    },
+  },
   count: {
     mode: "DEFAULT",
     turns: ["Read src/data/orders.js and tell me how many step functions it has in total."],
