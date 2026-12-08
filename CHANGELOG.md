@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.213 — 2026-12-08
+
+- Send a project question back when the answer names a file the model only listed
+
 ## v0.1.0-beta.212 — 2026-12-07
 
 - Let @ mention a folder: the model gets the names of its files
