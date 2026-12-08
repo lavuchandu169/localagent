@@ -1,4 +1,4 @@
-import { applyOldStringReplace, findWithDifferentWhitespace } from "../../editResolution.js";
+import { applyOldStringReplace, findWithDifferentWhitespace, repairDoubleEscapedNewlines } from "../../editResolution.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -110,6 +110,16 @@ console.log("\napplyOldStringReplace: old_string containing regex-special charac
   const result = applyOldStringReplace(content, "/a.b+c*/", "/x.y+z*/", false);
   check("regex metacharacters in old_string are treated as literal text", result.ok === true);
   check("the literal replacement happened correctly", result.ok && result.newContent === "const re = /x.y+z*/;\nconst other = 1;\n");
+}
+
+console.log("\ndouble-escaped line breaks:");
+{
+  const bad = "// math\\nfunction sum(a, b) {\\n  return a + b;\\n}\\nmodule.exports = { sum };";
+  check("a one-line file with literal \\n becomes real lines", repairDoubleEscapedNewlines(bad) === "// math\nfunction sum(a, b) {\n  return a + b;\n}\nmodule.exports = { sum };");
+  check("text with a real line break is never changed", repairDoubleEscapedNewlines("a\\nb\\nc\\nd\ne") === "a\\nb\\nc\\nd\ne");
+  check("one or two literal \\n are never changed", repairDoubleEscapedNewlines('console.log("a\\nb");') === 'console.log("a\\nb");');
+  check("plain text is never changed", repairDoubleEscapedNewlines("hello") === "hello");
+  check("an escaped quote and tab are repaired with it", repairDoubleEscapedNewlines('a\\nb\\n\\tc = \\"x\\"\\n') === 'a\nb\n\tc = "x"\n');
 }
 
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);

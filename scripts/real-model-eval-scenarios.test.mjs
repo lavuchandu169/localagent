@@ -48,6 +48,20 @@ try {
   check("changing an expected value fails", SCENARIOS.fix.check(ctx()).some((f) => /lost one of its checks|still fails/.test(f)));
   fs.writeFileSync(path.join(dir, "test/math.test.js"), original);
 
+  console.log("\nmultifile check:");
+  check("the untouched project fails every part", SCENARIOS.multifile.check(ctx()).length === 3);
+  fs.writeFileSync(path.join(dir, "src/math.js"), fs.readFileSync(path.join(dir, "src/math.js"), "utf8").replace("module.exports = { sum, product };", "function divide(a, b) {\n  if (b === 0) throw new Error('division by zero');\n  return a / b;\n}\nmodule.exports = { sum, product, divide };"));
+  check("only the source done: the test and doc are still reported", SCENARIOS.multifile.check(ctx()).length === 2);
+  fs.writeFileSync(path.join(dir, "test/math.test.js"), original + 'assert.strictEqual(require("../src/math.js").divide(6, 3), 2);\n');
+  fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "docs/math.md"), "- sum\n- product\n- divide\n");
+  check("all three changes pass", SCENARIOS.multifile.check(ctx()).length === 0);
+  fs.writeFileSync(path.join(dir, "docs/math.md"), "- sum\n- divide\n");
+  check("a doc that leaves out a function fails", SCENARIOS.multifile.check(ctx()).some((f) => /product/.test(f)));
+  fs.writeFileSync(path.join(dir, "src/math.js"), fs.readFileSync(path.join(dir, "src/math.js"), "utf8").replace("throw new Error('division by zero');", ""));
+  check("a divide that does not throw on zero fails", SCENARIOS.multifile.check(ctx()).some((f) => /working divide/.test(f)));
+  fs.writeFileSync(path.join(dir, "test/math.test.js"), original);
+
   console.log("\nwhat the check approves (the model is not trusted with the machine):");
   const cmd = (command) => ({ name: "run_command", arguments: { command } });
   check("the project's test command is approved", isSafeForEval(cmd("node test/math.test.js")) && isSafeForEval(cmd("npm test")) && isSafeForEval(cmd("pnpm test")) && isSafeForEval(cmd("npm run test")));

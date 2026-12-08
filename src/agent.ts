@@ -55,7 +55,8 @@ import { createCheckpoint } from "./checkpoints.js";
 import { detectVerifyCommand, KNOWN_VERIFY_COMMANDS } from "./verifyCommand.js";
 import { isProtectedPath } from "./protected.js";
 import { resolveWithinWorkspace } from "./workspacePath.js";
-import { applyOldStringReplace } from "./editResolution.js";
+import { applyOldStringReplace, repairDoubleEscapedNewlines } from "./editResolution.js";
+import { unfinishedSteps, unfinishedStepsNudge } from "./taskSteps.js";
 import { withMemoryNotes } from "./memory.js";
 import { loadAgentRoles, roleListText, roleSystemPrompt } from "./agentRoles.js";
 import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, ungroundedWarning } from "./ungroundedPaths.js";
@@ -226,6 +227,8 @@ const UNGROUNDED_ANSWER_PLACEHOLDER = "(I answered from memory, without reading 
 
 /** How often one task may send an answer back for naming files that do not exist. */
 const MAX_UNGROUNDED_NUDGES = 2;
+/** How often a task with numbered steps is sent back for a step that no file change covers. */
+const MAX_UNFINISHED_STEP_NUDGES = 2;
 
 /** How many helpers one task may start. Each helper makes its own model calls, so this bounds the cost. */
 export const MAX_DELEGATIONS_PER_TASK = 3;
@@ -469,6 +472,9 @@ export class AgentSession {
    * instead closes that gap while still preserving its original purpose.
    */
   private wroteThisTask = false;
+  /** The files this task has changed or deleted, as the model named them. Used to find a numbered step that was skipped. */
+  private changedPathsThisTask = new Set<string>();
+  private unfinishedStepNudgesThisTask = 0;
   /** Whether ANY write this task has actually succeeded (unlike wroteThisTask, this never gets cleared once true) — reset at the start of every run() call. Lets the "final" branch tell a genuinely completed task apart from one where the corrective nudge fired and the model still never wrote anything, even after being told to. */
   private anyWriteSucceededThisTask = false;
   /**
@@ -982,7 +988,11 @@ export class AgentSession {
   private async resolveEditFileCall(call: ToolCall): Promise<{ ok: true; call: ToolCall } | { ok: false; error: string }> {
     if (call.name !== "edit_file") return { ok: true, call };
     const args = call.arguments as Record<string, unknown>;
-    if (typeof args.content === "string") return { ok: true, call };
+    if (typeof args.content === "string") {
+      // Repaired here, before the approval preview and the write, so the person sees the file that is written.
+      const repaired = repairDoubleEscapedNewlines(args.content);
+      return { ok: true, call: repaired === args.content ? call : { ...call, arguments: { ...call.arguments, content: repaired } } };
+    }
     if (args.old_string === undefined && args.new_string === undefined) {
       return { ok: true, call }; // neither shape supplied — let editFileTool's own validation report the missing content.
     }
@@ -1366,6 +1376,8 @@ export class AgentSession {
     this.checkpointAttemptedThisTask = false;
     this.projectScriptApprovedThisTask = false;
     this.wroteThisTask = false;
+    this.changedPathsThisTask = new Set();
+    this.unfinishedStepNudgesThisTask = 0;
     this.anyWriteSucceededThisTask = false;
     this.writeSucceededSinceLastVerify = false;
     this.correctiveNudgeAttemptsThisTask = 0;
@@ -1878,6 +1890,21 @@ export class AgentSession {
       }
     }
 
+    // A task with numbered steps where one step names a file that nothing changed: the model
+    // did the first steps and stopped (seen with a 3B model, which also said it had done them all).
+    if (this.unfinishedStepNudgesThisTask < MAX_UNFINISHED_STEP_NUDGES && this.anyWriteSucceededThisTask && this.opts.hasWorkspace !== false) {
+      const skipped = unfinishedSteps(task, this.changedPathsThisTask);
+      if (skipped.length > 0) {
+        this.unfinishedStepNudgesThisTask++;
+        this.messages.push({ role: "assistant", content: turn.content });
+        this.messages.push({ role: "user", content: unfinishedStepsNudge(skipped) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+        yield { type: "status", message: `The task has steps that are not done yet (${skipped.map((s) => s.number).join(", ")}). Asking the model to finish them.` };
+        this.turn++;
+        this.state = "THINKING";
+        return "next-turn";
+      }
+    }
+
     // An answer that shows code from a real project file the model never read is written
     // from memory, so it is wrong in the details (seen with a 3B model). The same holds for a
     // question about "this project": the 3B model saw retry.js in a folder listing, never opened
@@ -2104,6 +2131,8 @@ export class AgentSession {
   private async *recordToolOutcome(call: ToolCall, effectiveCall: ToolCall, tool: Tool, result: ToolResult): AsyncGenerator<AgentEvent> {
     if (call.name === "run_command") this.lastCommandFailedThisTask = !result.ok;
     if (result.ok && call.name === "grep") this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
+    if (result.ok && (call.name === "edit_file" || call.name === "delete_file") && typeof effectiveCall.arguments.path === "string") this.changedPathsThisTask.add(effectiveCall.arguments.path);
+    if (result.ok && call.name === "delegate_work") for (const f of (result.output as { changedFiles?: string[] } | null)?.changedFiles ?? []) this.changedPathsThisTask.add(f);
     if (result.ok && (call.name === "edit_file" || call.name === "delete_file")) this.groundedTextThisTask += `${JSON.stringify(effectiveCall.arguments.path ?? "")}\n`;
     if (call.name === "delegate_work" && result.ok) {
       const files = (result.output as { changedFiles?: string[] } | null)?.changedFiles ?? [];
