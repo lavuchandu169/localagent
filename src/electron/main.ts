@@ -43,7 +43,7 @@ import { createGithubCreateRepoTool, createGithubCreatePrTool } from "./githubTo
 import { appendErrorLog } from "./errorLog.js";
 import { readAttachment, type PickedAttachment } from "./attachments.js";
 import { editCommandParts, parseSlashCommand } from "../slashCommands.js";
-import { foldersOf, isTooBroadForMentions, listMentionableFiles, resolveMentions } from "./mentionFiles.js";
+import { CODEBASE_MENTION, foldersOf, isTooBroadForMentions, listMentionableFiles, resolveMentions } from "./mentionFiles.js";
 import { extractMentions, looksLikeFilePath } from "../mentions.js";
 import { wireAutoUpdater, type UpdateManager } from "./updateManager.js";
 import { isFreellmapiRunning, stopFreellmapiServer, setFreellmapiStorageCrypto } from "./freellmapiHost.js";
@@ -572,7 +572,7 @@ app.whenReady().then(async () => {
     const root = mentionableWorkspace(sessionId);
     if (!root) return [];
     const files = await listMentionableFiles(root);
-    return [...foldersOf(files), ...files];
+    return [CODEBASE_MENTION, ...foldersOf(files), ...files];
   });
 
   ipcMain.handle("organization:load", async (_event, workspaceRoot: string) => {

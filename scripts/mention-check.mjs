@@ -115,6 +115,17 @@ try {
   const editSent = received.slice(beforeEdit).join("\n");
   rec("/edit sends the numbered line", editSent.includes("1: export const x = 1;"));
   rec("/edit tells the model which lines and what to do", editSent.includes("lines 1 to 1 of src/tools/readFile.ts") && editSent.includes("add a comment above this line"));
+  // @codebase: the list offers it, and the places that match the question reach the model.
+  await input.fill(""); await input.pressSequentially("@codeb"); await page.waitForSelector("#mention-list:not([hidden])");
+  rec("the list offers @codebase", (await page.locator(".mention-name").allTextContents()).includes("codebase"));
+  await input.fill("where is MARKER_AGENT_TEXT defined? @codebase");
+  await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  const beforeSearch = received.length;
+  await input.press("Enter");
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 4, {timeout:20000});
+  const searchSent = received.slice(beforeSearch).join("\n");
+  rec("the matching file and line reached the model", searchSent.includes("src/agent.ts (lines 1-") && searchSent.includes("MARKER_AGENT_TEXT = 42"));
+  rec("the protected .env text did NOT reach the model through @codebase", !searchSent.includes("SUPER_SECRET_VALUE"));
   // A session with no chosen folder runs in the home folder: nothing may be offered or read there.
   const ud2 = fs.mkdtempSync(path.join(os.tmpdir(), "la-mention-ud2-"));
   const app2 = await playwright._electron.launch({ executablePath: electronPath, args: [path.join(ROOT, "dist/electron/main.js"), `--user-data-dir=${ud2}`], cwd: ROOT, env });

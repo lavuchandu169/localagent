@@ -125,6 +125,25 @@ console.log("line ranges:");
   const folderRange = await resolveMentions(root, "@src:1-5");
   check("a range on a folder is not a file", folderRange.attachments.length === 0);
 }
+console.log("@codebase:");
+{
+  await write(root, "src/payments/retry.js", "// retry a failed payment\nconst MAX_ATTEMPTS = 4;\n");
+  const r = await resolveMentions(root, "where do we retry a failed payment? @codebase");
+  const a = r.attachments[0];
+  check("@codebase gives one attachment named codebase search", r.attachments.length === 1 && a?.name === "codebase search");
+  check("it holds the matching file and line numbers", !!a && a.content.includes("src/payments/retry.js (lines 1-") && a.content.includes("1: // retry a failed payment"));
+  check("the question in it is the message without the mention", !!a && a.content.includes('"where do we retry a failed payment?"'));
+  check("nothing was skipped", r.skipped.length === 0);
+  const none = await resolveMentions(root, "zebra giraffe quokka @codebase");
+  check("no match is reported, not attached", none.attachments.length === 0 && none.skipped.length === 1);
+  const bare = await resolveMentions(root, "@codebase");
+  check("@codebase alone asks for words to look for", bare.attachments.length === 0 && /write what to look for/.test(bare.skipped[0]?.reason ?? ""));
+  const mixed = await resolveMentions(root, "how does retry work in @codebase and @README.md");
+  check("it works next to a file mention", mixed.attachments.length === 2);
+  await write(root, ".env.production", "hunter2hunter2 is the production password\n");
+  const env = await resolveMentions(root, "hunter2hunter2 production password @codebase");
+  check("a protected file is never in the results", !env.attachments.some((x) => x.content.includes("hunter2hunter2")));
+}
 console.log("folder mentions:");
 {
   const r = await resolveMentions(root, "look in @src/");

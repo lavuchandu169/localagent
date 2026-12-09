@@ -358,7 +358,7 @@ export async function startSession(
     model: modelIdFor(config.provider),
     provider,
     // The small embedded models misuse extra planning tools; every other provider gets the task list and the helper.
-    tools: defaultToolRegistry(deps.getExtraTools ?? (() => []), { taskList: config.provider.kind !== "embedded", delegate: config.provider.kind !== "embedded", webSearch: config.provider.kind !== "embedded", memory: registry.memoryDir !== undefined && config.provider.kind !== "embedded" }),
+    tools: defaultToolRegistry(deps.getExtraTools ?? (() => []), { taskList: config.provider.kind !== "embedded", delegate: config.provider.kind !== "embedded", webSearch: config.provider.kind !== "embedded", memory: registry.memoryDir !== undefined && config.provider.kind !== "embedded", codeSearch: config.provider.kind !== "embedded" }),
     memoryDir: registry.memoryDir,
     agentsDir: registry.agentsDir,
     memoryNotes: registry.memoryDir ? formatMemoryForPrompt(await loadMemory(registry.memoryDir, hasWorkspace ? workspaceRoot : null)) : undefined,
