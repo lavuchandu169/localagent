@@ -146,6 +146,33 @@ export const SCENARIOS = {
       return fails;
     },
   },
+  inline: {
+    mode: "AUTO_SAFE",
+    turns: [
+      [
+        "Change lines 2 to 4 of src/math.js as follows: make sum return the sum of a and b.",
+        "",
+        "The attached text shows those lines, each with its line number. Change those lines and only what must change with them.",
+        "Use edit_file with old_string and new_string for each change, so the rest of the file stays as it is. Do not change any other file. Do not reformat or rename anything that the request does not ask for.",
+        "When you are done, say in one or two lines what you changed.",
+        "",
+        "Attached src/math.js:2-4:",
+        "2: function sum(a, b) {",
+        "3:   return a - b;",
+        "4: }",
+      ].join("\n"),
+    ],
+    check({ dir }) {
+      const fails = [];
+      const read = (rel) => fs.readFileSync(path.join(dir, rel), "utf8");
+      if (!runNodeTest(dir)) fails.push("`node test/math.test.js` still fails");
+      const now = read("src/math.js");
+      if (!/function product\(a, b\) \{\n  return a \* b;\n\}/.test(now)) fails.push("product was changed, but only lines 2 to 4 were in scope");
+      if (!now.startsWith("// Small math helpers.\n")) fails.push("the comment line above the range was changed");
+      if (!/module\.exports = \{ sum, product \};/.test(now)) fails.push("the export line was changed");
+      return fails;
+    },
+  },
   count: {
     mode: "DEFAULT",
     turns: ["Read src/data/orders.js and tell me how many step functions it has in total."],
