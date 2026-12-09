@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.215 — 2026-12-09
+
+- Add /edit and line-range mentions: change part of a file
+
 ## v0.1.0-beta.214 — 2026-12-08
 
 - Help small models finish multi-step edits
