@@ -790,7 +790,7 @@ async function doRunTask(
     // both would just save the same final state twice.
     // A task that starts with "/name" is a command: it is handled here
     // and only an expanded custom command ever reaches the model.
-    const resolved = await resolveSlashCommand(task, registry.commandsDir, registry.memoryDir ? { dir: registry.memoryDir, workspaceRoot: entry.session.hasChosenWorkspace() ? entry.session.getWorkspaceRoot() : null } : undefined);
+    const resolved = await resolveSlashCommand(task, registry.commandsDir, registry.memoryDir ? { dir: registry.memoryDir, workspaceRoot: entry.session.hasChosenWorkspace() ? entry.session.getWorkspaceRoot() : null } : undefined, entry.session.hasChosenWorkspace() ? entry.session.getWorkspaceRoot() : null);
     const events: AsyncIterable<AgentEvent> =
       resolved.kind === "compact"
         ? entry.session.compactNow()

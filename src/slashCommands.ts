@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { looksLikeFilePath, parseRangeMention } from "./mentions.js";
+import { importSkillCommand } from "./skillImport.js";
 import { addFact, formatMemoryList, loadMemory, removeFactByNumber } from "./memory.js";
 
 /**
@@ -20,6 +21,7 @@ const BUILTIN_COMMANDS: { name: string; description: string }[] = [
   { name: "compact", description: "Summarise the older part of this conversation to free up context" },
   { name: "help", description: "List the available commands" },
   { name: "edit", description: "Change part of a file: /edit src/app.ts:10-30 make this async. Lines are optional" },
+  { name: "import-skill", description: "Bring in a skill from another agent (such as an OpenClaw skill folder): /import-skill ~/.openclaw/skills/weather" },
   { name: "memory", description: "Show what is saved in memory" },
   { name: "remember", description: "Save a note for every later conversation (--user for a note about you, in every project)" },
   { name: "forget", description: "Remove a saved note by its number (see /memory)" },
@@ -157,10 +159,11 @@ async function memoryCommand(name: "memory" | "remember" | "forget", args: strin
 }
 
 /** Decides what a typed task means. Text that is not a command comes back unchanged. */
-export async function resolveSlashCommand(text: string, commandsDir: string | undefined, memory?: MemoryContext): Promise<SlashResolution> {
+export async function resolveSlashCommand(text: string, commandsDir: string | undefined, memory?: MemoryContext, workspaceRoot: string | null = null): Promise<SlashResolution> {
   const parsed = parseSlashCommand(text);
   if (!parsed) return { kind: "task", task: text };
   if (parsed.name === "compact") return { kind: "compact" };
+  if (parsed.name === "import-skill") return { kind: "message", text: await importSkillCommand(parsed.args, workspaceRoot) };
   if (parsed.name === "edit") {
     const parts = editCommandParts(parsed.args);
     return parts ? { kind: "task", task: editTask(parts), command: "edit" } : { kind: "message", text: EDIT_USAGE };
