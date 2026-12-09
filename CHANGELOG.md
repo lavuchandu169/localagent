@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.216 — 2026-12-09
+
+- Add code search: a search_code tool and @codebase
+
 ## v0.1.0-beta.215 — 2026-12-09
 
 - Add /edit and line-range mentions: change part of a file
