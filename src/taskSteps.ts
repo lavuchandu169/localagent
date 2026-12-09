@@ -55,3 +55,29 @@ export function unfinishedStepsNudge(steps: readonly TaskStep[]): string {
   const list = steps.map((s) => `step ${s.number} (${s.files.join(", ")})`).join("; ");
   return `You are not done. The task has ${steps.length === 1 ? "a step" : "steps"} that no file change covers yet: ${list}. Do ${steps.length === 1 ? "it" : "them"} now with edit_file, one file at a time. Then give your answer.`;
 }
+
+/** The files a task names, in order, leaving out words such as "e.g.". */
+export function namedFiles(task: string): string[] {
+  return extractFilenameCandidates(task).filter(looksLikeFile);
+}
+
+/**
+ * For a task that is a list of files rather than numbered steps ("add X to a.js, b.js, c.js and d.js"):
+ * the named files that nothing changed. Only for a task that names three or more files and asks for a
+ * change. A file the task only mentions to be read is listed too, so the nudge lets the model say that
+ * a file needs no change.
+ */
+export function unfinishedFiles(task: string, changed: ReadonlySet<string>): string[] {
+  if (numberedSteps(task).length > 0) return [];
+  const files = namedFiles(task);
+  if (files.length < 3 || !CHANGE_VERB.test(task)) return [];
+  const done = [...changed].map(normalize);
+  return files.filter((f) => !done.some((d) => d === normalize(f) || d.endsWith(`/${normalize(f)}`)));
+}
+
+export function unfinishedFilesNudge(files: readonly string[]): string {
+  return `You are not done. The task names ${files.length === 1 ? "a file" : "files"} that you have not changed: ${files.join(", ")}. Change ${files.length === 1 ? "it" : "each one"} now with edit_file, one file at a time. To add or change a few lines, give old_string (a line that is in the file now) and new_string (that line with your change), so the rest of the file stays. If a file needs no change, say so in your answer. Then give your answer.`;
+}
+
+/** At this many named files, a small model often skips some. */
+export const BIG_TASK_FILES = 4;

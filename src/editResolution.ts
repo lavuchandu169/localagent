@@ -45,6 +45,10 @@ export function applyOldStringReplace(
 
   const occurrences = countOccurrences(content, oldString);
   if (occurrences === 0) {
+    // A small model often escapes its text twice: a literal \" for a quote, a literal \n for a line break. If the file
+    // has the text without the extra escapes, that was the mistake, and the same repair applies to new_string.
+    const plain = unescapeModelText(oldString);
+    if (plain !== oldString && countOccurrences(content, plain) > 0) return applyOldStringReplace(content, plain, unescapeModelText(newString), replaceAll);
     const actual = findWithDifferentWhitespace(content, oldString);
     if (actual !== null) {
       return {
@@ -89,4 +93,9 @@ export function repairDoubleEscapedNewlines(content: string): string {
   if (content.includes("\n")) return content;
   if ((content.match(/\\n/g) ?? []).length < 3) return content;
   return content.replace(/\\([nt"])/g, (_m, ch: string) => (ch === "n" ? "\n" : ch === "t" ? "\t" : '"'));
+}
+
+/** The text with a literal backslash-quote, backslash-n and backslash-t turned into the quote, the line break and the tab. */
+export function unescapeModelText(text: string): string {
+  return text.replace(/\\([nt"])/g, (_m, ch: string) => (ch === "n" ? "\n" : ch === "t" ? "\t" : '"'));
 }

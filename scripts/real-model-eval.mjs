@@ -11,7 +11,7 @@
 //
 // Target: embedded:<model id> (downloads the model on first use), or
 // server:<base url>|<model name> for any OpenAI-compatible server.
-// Scenarios (default: all): instructions, find, fix, count, retry, compact.
+// Scenarios (default: all except the opt-in ones, which a small model is known to fail; name them to run): instructions, find, fix, count, retry, compact.
 // Exit code: 0 when every scenario passes, 1 when one fails, 2 for a usage
 // or start-up problem.
 //
@@ -43,7 +43,7 @@ const verbose = verboseIndex >= 0;
 if (verbose) args.splice(verboseIndex, 1);
 const [target, only] = args;
 if (!target) usage(2);
-const names = only ? only.split(",").map((s) => s.trim()).filter(Boolean) : Object.keys(SCENARIOS);
+const names = only ? only.split(",").map((s) => s.trim()).filter(Boolean) : Object.keys(SCENARIOS).filter((n) => !SCENARIOS[n].optIn);
 for (const n of names) if (!SCENARIOS[n]) usage(2, `unknown scenario "${n}"`);
 
 const load = (rel) => import(pathToFileURL(path.join(DIST, rel)).href);
@@ -107,8 +107,9 @@ async function runScenario(name) {
         else if (ev.type === "text") turn.text += ev.text + "\n";
         else if (ev.type === "error") turn.errors.push(ev.message);
         else if (ev.type === "done") turn.success = ev.success;
-        if (Date.now() - t0 > TURN_LIMIT_MS) {
-          turn.errors.push(`stopped: the turn took longer than ${TURN_LIMIT_MS / 1000} s`);
+        const limit = spec.turnLimitMs ?? TURN_LIMIT_MS;
+        if (Date.now() - t0 > limit) {
+          turn.errors.push(`stopped: the turn took longer than ${limit / 1000} s`);
           break;
         }
       }

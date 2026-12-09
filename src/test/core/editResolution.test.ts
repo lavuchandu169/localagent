@@ -1,4 +1,4 @@
-import { applyOldStringReplace, findWithDifferentWhitespace, repairDoubleEscapedNewlines } from "../../editResolution.js";
+import { applyOldStringReplace, findWithDifferentWhitespace, repairDoubleEscapedNewlines, unescapeModelText } from "../../editResolution.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -120,6 +120,19 @@ console.log("\ndouble-escaped line breaks:");
   check("one or two literal \\n are never changed", repairDoubleEscapedNewlines('console.log("a\\nb");') === 'console.log("a\\nb");');
   check("plain text is never changed", repairDoubleEscapedNewlines("hello") === "hello");
   check("an escaped quote and tab are repaired with it", repairDoubleEscapedNewlines('a\\nb\\n\\tc = \\"x\\"\\n') === 'a\nb\n\tc = "x"\n');
+}
+
+console.log("\ndouble-escaped quotes in old_string:");
+{
+  const file = '// Generated "orders" module\nconst a = 1;\n';
+  const r = applyOldStringReplace(file, '// Generated \\"orders\\" module', '// Reviewed\\n// Generated \\"orders\\" module', false);
+  check("old_string with escaped quotes still matches", r.ok === true);
+  check("new_string gets the same repair", r.ok && r.newContent === '// Reviewed\n// Generated "orders" module\nconst a = 1;\n');
+  const exact = applyOldStringReplace('say \\"hi\\"\n', 'say \\"hi\\"', 'say \\"yo\\"', false);
+  check("text that really has a backslash-quote is matched as written", exact.ok && exact.newContent === 'say \\"yo\\"\n');
+  const none = applyOldStringReplace(file, 'nothing \\"here\\"', 'x', false);
+  check("a text that is nowhere in the file still fails", none.ok === false);
+  check("unescapeModelText turns the three escapes", unescapeModelText('a\\nb\\t\\"c\\"') === 'a\nb\t"c"');
 }
 
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);

@@ -173,6 +173,33 @@ export const SCENARIOS = {
       return fails;
     },
   },
+  bigtask: {
+    mode: "AUTO_SAFE",
+    // Five large files, and a small model that writes whole files slowly.
+    turnLimitMs: 900_000,
+    // The 3B model changes about three of the five files and then stops. The run is kept to measure that, so it is not in the default list.
+    optIn: true,
+    turns: [
+      "Do not change anything else in these five files: src/data/orders.js, src/data/customers.js, src/data/inventory.js, src/data/shipping.js and src/data/invoices.js. Only add this new first line to each of them: `// Reviewed 2026`",
+    ],
+    check({ dir }) {
+      const fails = [];
+      for (const name of Object.keys(STEP_COUNTS)) {
+        const rel = `src/data/${name}.js`;
+        let text = "";
+        try {
+          text = fs.readFileSync(path.join(dir, rel), "utf8");
+        } catch {
+          fails.push(`${rel} is missing`);
+          continue;
+        }
+        if (!text.startsWith("// Reviewed 2026\n")) fails.push(`${rel} does not start with the line`);
+        const steps = (text.match(new RegExp(`export function ${name}Step\\d+`, "g")) ?? []).length;
+        if (steps !== STEP_COUNTS[name]) fails.push(`${rel} has ${steps} step functions, it had ${STEP_COUNTS[name]}`);
+      }
+      return fails;
+    },
+  },
   count: {
     mode: "DEFAULT",
     turns: ["Read src/data/orders.js and tell me how many step functions it has in total."],
