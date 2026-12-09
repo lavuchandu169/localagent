@@ -239,6 +239,7 @@ A task that starts with `/` and a command name is a command. The app and the CLI
 | Command | What it does |
 |---|---|
 | `/help` | Shows the list of commands. |
+| `/edit` | Changes one file, or only some lines of it: `/edit src/app.ts:10-30 make this function async`. The lines are optional. The app attaches the lines (or the file) to your message, and the agent changes them with `edit_file`, so you see each change as a diff and approve it as for any other edit. The agent is told to change nothing else. Desktop app only, and a workspace folder must be chosen. |
 | `/compact` | Replaces the older turns of the session with a summary now. Refer to [Long conversations](#long-conversations). Desktop app only. |
 | `/memory` | Shows the saved notes with numbers. Refer to [Memory between conversations](#memory-between-conversations). |
 | `/remember` | Saves a note for later conversations. Add `--user` for a note about you that applies to every project. |
@@ -254,7 +255,7 @@ To make your own command:
 Example: with a file `review.md` that contains `Review $ARGUMENTS for bugs. Do not change files.`, the task `/review src/parser.ts` sends `Review src/parser.ts for bugs. Do not change files.`
 
 - The app reads commands from your home folder only, not from the workspace. A repository that you cloned cannot add a command.
-- A file cannot replace `/help`, `/compact`, `/memory`, `/remember`, or `/forget`.
+- A file cannot replace `/help`, `/edit`, `/compact`, `/memory`, `/remember`, or `/forget`.
 - A path at the start of a task, such as `/Users/me/a.ts has a bug`, is not a command.
 
 ## Helpers
@@ -372,6 +373,7 @@ In the task box, type `@` and a few letters of a file name. A list of files and 
 - The app does not offer or send protected files: `.env` files, keys (`.pem`, `.key`, `id_rsa`), `.ssh`, `.aws`, and `.git`. It also does not follow a symbolic link that leads out of the workspace. If you type a protected path yourself, the app shows a line that says it did not attach the file.
 - The app removes secret-like text, for example `API_KEY=...`, from a file before it sends the file. This is the same rule as the `read_file` tool.
 - A mention of a folder, for example `@src/tools/`, sends the names of the files in the folder, not their text. The model opens the files that it needs. The app sends the first 200 names and tells you when the folder has more. A folder that `.gitignore` excludes, such as `node_modules`, has no names to send.
+- You can mention only some lines of a file: `@src/app.ts:10-30` sends lines 10 to 30, each with its line number, and `@src/app.ts:12` sends line 12. A range can hold up to 400 lines. The `/edit` command uses this. Refer to [Slash commands](#slash-commands).
 - `@codebase` is not a file. Write a question and add `@codebase` to it, for example `where do we retry a failed payment? @codebase`. The app finds the 5 places in the project that best match your words and sends their file paths, line numbers and lines with your message. The app builds a keyword index of the workspace in memory the first time you use it, and builds it again when a file changes. It reads the same files as the `@` list: no protected files, no ignored files, no binary files, no links out of the workspace. It counts as one of the 5 mentions.
 - A mention of a file can name text files only. An image or a binary file is not sent.
 - A file name that has a space in it cannot be mentioned. Use the attach button for such a file.

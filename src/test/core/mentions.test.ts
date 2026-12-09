@@ -1,4 +1,4 @@
-import { activeMention, applyMention, extractMentions, looksLikeFilePath, rankPaths, splitMentionPath } from "../../mentions.js";
+import { parseRangeMention, activeMention, applyMention, extractMentions, looksLikeFilePath, rankPaths, splitMentionPath } from "../../mentions.js";
 
 let failed = 0;
 function check(name: string, cond: boolean): void {
@@ -69,6 +69,13 @@ check("a folder path is split with its slash kept", same(splitMentionPath("src/e
 check("a file path is split as before", same(splitMentionPath("src/a.ts"), { name: "a.ts", dir: "src" }));
 check("a top folder has no parent", same(splitMentionPath("src/"), { name: "src/", dir: "" }));
 check("a folder mention keeps its slash", same(extractMentions("see @src/electron/ now"), ["src/electron/"]));
+
+console.log("line ranges:");
+check("a range gives the file and both lines", same(parseRangeMention("src/a.ts:10-30"), { path: "src/a.ts", start: 10, end: 30 }));
+check("one line is a range of one", same(parseRangeMention("src/a.ts:7"), { path: "src/a.ts", start: 7, end: 7 }));
+check("a plain file has no range", parseRangeMention("src/a.ts") === null);
+check("a colon with no digits is no range", parseRangeMention("src/a.ts:") === null);
+check("extractMentions keeps the range", same(extractMentions("fix @src/a.ts:10-30."), ["src/a.ts:10-30"]));
 
 if (failed > 0) {
   console.error(`${failed} check(s) failed`);

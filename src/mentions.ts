@@ -106,3 +106,15 @@ export function splitMentionPath(listed: string): { name: string; dir: string } 
 export function looksLikeFilePath(mention: string): boolean {
   return mention.includes("/") || /\.[A-Za-z0-9]+$/.test(mention);
 }
+
+/** The most lines a "@file:10-30" mention can attach. A range this long is already a whole function or class. */
+export const MAX_RANGE_LINES = 400;
+
+/** "src/a.ts:10-30" or "src/a.ts:10": the file and the lines, counted from 1. Null when the mention has no range. */
+export function parseRangeMention(mention: string): { path: string; start: number; end: number } | null {
+  const m = /^(.+?):(\d{1,7})(?:-(\d{1,7}))?$/.exec(mention);
+  if (!m) return null;
+  const start = Number(m[2]);
+  const end = m[3] === undefined ? start : Number(m[3]);
+  return { path: m[1]!, start, end };
+}

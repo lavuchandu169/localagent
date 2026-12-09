@@ -42,6 +42,7 @@ import { loadGithubSettings, saveGithubSettings, resolveGithubClientId } from ".
 import { createGithubCreateRepoTool, createGithubCreatePrTool } from "./githubTools.js";
 import { appendErrorLog } from "./errorLog.js";
 import { readAttachment, type PickedAttachment } from "./attachments.js";
+import { editCommandParts, parseSlashCommand } from "../slashCommands.js";
 import { CODEBASE_MENTION, foldersOf, isTooBroadForMentions, listMentionableFiles, resolveMentions } from "./mentionFiles.js";
 import { extractMentions, looksLikeFilePath } from "../mentions.js";
 import { wireAutoUpdater, type UpdateManager } from "./updateManager.js";
@@ -550,7 +551,9 @@ app.whenReady().then(async () => {
       const mentionRoot = mentionableWorkspace(sessionId);
       let withMentions = attachments;
       if (mentionRoot) {
-        const { attachments: mentioned, skipped, notes } = await resolveMentions(mentionRoot, task, {
+        // "/edit src/a.ts:10-30 do this" names its file the way a mention does, so it is read the same safe way.
+        const edit = parseSlashCommand(task)?.name === "edit" ? editCommandParts(parseSlashCommand(task)!.args) : null;
+        const { attachments: mentioned, skipped, notes } = await resolveMentions(mentionRoot, edit ? `@${edit.target}` : task, {
           alreadyAttached: attachments?.textAttachments ?? [],
         });
         for (const s of skipped) send({ type: "status", message: `Could not attach @${s.path}: ${s.reason}` });

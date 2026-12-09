@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { looksLikeFilePath, parseRangeMention } from "./mentions.js";
 import { addFact, formatMemoryList, loadMemory, removeFactByNumber } from "./memory.js";
 
 /**
@@ -18,6 +19,7 @@ const MAX_TEMPLATE_CHARS = 20_000;
 const BUILTIN_COMMANDS: { name: string; description: string }[] = [
   { name: "compact", description: "Summarise the older part of this conversation to free up context" },
   { name: "help", description: "List the available commands" },
+  { name: "edit", description: "Change part of a file: /edit src/app.ts:10-30 make this async. Lines are optional" },
   { name: "memory", description: "Show what is saved in memory" },
   { name: "remember", description: "Save a note for every later conversation (--user for a note about you, in every project)" },
   { name: "forget", description: "Remove a saved note by its number (see /memory)" },
@@ -42,6 +44,33 @@ export function parseSlashCommand(text: string): { name: string; args: string } 
   const match = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
   if (!match || !COMMAND_NAME.test(match[1]!)) return null;
   return { name: match[1]!, args: (match[2] ?? "").trim() };
+}
+
+/** "/edit src/a.ts:10-30 make this async": the target (a file, with lines if given) and what to do. Null when either is missing. */
+export function editCommandParts(args: string): { target: string; instruction: string } | null {
+  const match = /^(\S+)\s+([\s\S]+)$/.exec(args.trim());
+  if (!match) return null;
+  const target = match[1]!;
+  const file = parseRangeMention(target)?.path ?? target;
+  if (!looksLikeFilePath(file) || file.endsWith("/")) return null;
+  return { target, instruction: match[2]!.trim() };
+}
+
+const EDIT_USAGE = "Type /edit, a file, and what to change, for example: `/edit src/app.ts:10-30 make this function async`. The lines are optional. Add them to limit the change to those lines.";
+
+/** The task that /edit gives the agent. The file or lines are attached to the message as text by the "@" mention step. */
+export function editTask(parts: { target: string; instruction: string }): string {
+  const range = parseRangeMention(parts.target);
+  const where = range ? `lines ${range.start} to ${range.end} of ${range.path}` : parts.target;
+  return [
+    `Change ${where} as follows: ${parts.instruction}`,
+    "",
+    range
+      ? "The attached text shows those lines, each with its line number. Change those lines and only what must change with them."
+      : "The file is attached. Change only what the request needs.",
+    "Use edit_file with old_string and new_string for each change, so the rest of the file stays as it is. Do not change any other file. Do not reformat or rename anything that the request does not ask for.",
+    "When you are done, say in one or two lines what you changed.",
+  ].join("\n");
 }
 
 export function expandCommand(template: string, args: string): string {
@@ -132,6 +161,10 @@ export async function resolveSlashCommand(text: string, commandsDir: string | un
   const parsed = parseSlashCommand(text);
   if (!parsed) return { kind: "task", task: text };
   if (parsed.name === "compact") return { kind: "compact" };
+  if (parsed.name === "edit") {
+    const parts = editCommandParts(parsed.args);
+    return parts ? { kind: "task", task: editTask(parts), command: "edit" } : { kind: "message", text: EDIT_USAGE };
+  }
   if (parsed.name === "memory" || parsed.name === "remember" || parsed.name === "forget") return { kind: "message", text: await memoryCommand(parsed.name, parsed.args, memory) };
   const custom = await loadCustomCommands(commandsDir);
   if (parsed.name === "help") return { kind: "message", text: helpText(custom, commandsDir) };

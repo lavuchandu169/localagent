@@ -106,6 +106,15 @@ try {
   const folderSent = received.slice(before).join("\n");
   rec("the folder's file names reached the model", folderSent.includes("src/tools/readFile.ts"));
   rec("the folder's file text did NOT reach the model", !folderSent.includes("export const x = 1"));
+  // A line range and /edit: only the named lines reach the model, numbered, and the request says where.
+  await input.fill("/edit src/tools/readFile.ts:1-1 add a comment above this line");
+  await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  const beforeEdit = received.length;
+  await input.press("Enter");
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 3, {timeout:20000});
+  const editSent = received.slice(beforeEdit).join("\n");
+  rec("/edit sends the numbered line", editSent.includes("1: export const x = 1;"));
+  rec("/edit tells the model which lines and what to do", editSent.includes("lines 1 to 1 of src/tools/readFile.ts") && editSent.includes("add a comment above this line"));
   // @codebase: the list offers it, and the places that match the question reach the model.
   await input.fill(""); await input.pressSequentially("@codeb"); await page.waitForSelector("#mention-list:not([hidden])");
   rec("the list offers @codebase", (await page.locator(".mention-name").allTextContents()).includes("codebase"));
@@ -113,7 +122,7 @@ try {
   await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
   const beforeSearch = received.length;
   await input.press("Enter");
-  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 3, {timeout:20000});
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 4, {timeout:20000});
   const searchSent = received.slice(beforeSearch).join("\n");
   rec("the matching file and line reached the model", searchSent.includes("src/agent.ts (lines 1-") && searchSent.includes("MARKER_AGENT_TEXT = 42"));
   rec("the protected .env text did NOT reach the model through @codebase", !searchSent.includes("SUPER_SECRET_VALUE"));
