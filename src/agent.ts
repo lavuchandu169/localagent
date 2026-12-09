@@ -43,7 +43,7 @@ import {
   renderTranscript,
   SUMMARY_SYSTEM_PROMPT,
 } from "./compaction.js";
-import { smallModelEditWarning } from "./models.js";
+import { bigTaskNote, smallModelEditWarning } from "./models.js";
 import { toolResultBudgetChars, toolResultText } from "./toolResultText.js";
 import { importCandidates, isTestFile, MAX_FILES_UNDER_TEST } from "./testImports.js";
 import { isRememberableCommand } from "./commandRules.js";
@@ -56,7 +56,7 @@ import { detectVerifyCommand, KNOWN_VERIFY_COMMANDS } from "./verifyCommand.js";
 import { isProtectedPath } from "./protected.js";
 import { resolveWithinWorkspace } from "./workspacePath.js";
 import { applyOldStringReplace, repairDoubleEscapedNewlines } from "./editResolution.js";
-import { unfinishedSteps, unfinishedStepsNudge } from "./taskSteps.js";
+import { namedFiles, unfinishedFiles, unfinishedFilesNudge, unfinishedSteps, unfinishedStepsNudge } from "./taskSteps.js";
 import { withMemoryNotes } from "./memory.js";
 import { loadAgentRoles, roleListText, roleSystemPrompt } from "./agentRoles.js";
 import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, ungroundedWarning } from "./ungroundedPaths.js";
@@ -227,8 +227,12 @@ const UNGROUNDED_ANSWER_PLACEHOLDER = "(I answered from memory, without reading 
 
 /** How often one task may send an answer back for naming files that do not exist. */
 const MAX_UNGROUNDED_NUDGES = 2;
-/** How often a task with numbered steps is sent back for a step that no file change covers. */
-const MAX_UNFINISHED_STEP_NUDGES = 2;
+/** A whole-file write that keeps under this share of a file of at least this many characters is refused. */
+const WIPE_RATIO = 0.4;
+const WIPE_MIN_CHARS = 2000;
+/** A task with steps or listed files is sent back while the model makes progress between nudges; it gives up after this many nudges that change nothing new, or this many in all. */
+const MAX_UNFINISHED_STALLS = 1;
+const MAX_UNFINISHED_NUDGES = 10;
 
 /** How many helpers one task may start. Each helper makes its own model calls, so this bounds the cost. */
 export const MAX_DELEGATIONS_PER_TASK = 3;
@@ -474,7 +478,9 @@ export class AgentSession {
   private wroteThisTask = false;
   /** The files this task has changed or deleted, as the model named them. Used to find a numbered step that was skipped. */
   private changedPathsThisTask = new Set<string>();
-  private unfinishedStepNudgesThisTask = 0;
+  private unfinishedNudgesThisTask = 0;
+  private unfinishedNudgeStalls = 0;
+  private lastUnfinishedNudgeSize = -1;
   /** Whether ANY write this task has actually succeeded (unlike wroteThisTask, this never gets cleared once true) — reset at the start of every run() call. Lets the "final" branch tell a genuinely completed task apart from one where the corrective nudge fired and the model still never wrote anything, even after being told to. */
   private anyWriteSucceededThisTask = false;
   /**
@@ -991,6 +997,8 @@ export class AgentSession {
     if (typeof args.content === "string") {
       // Repaired here, before the approval preview and the write, so the person sees the file that is written.
       const repaired = repairDoubleEscapedNewlines(args.content);
+      const refusal = await this.refuseWipe(args.path, repaired);
+      if (refusal) return { ok: false, error: refusal };
       return { ok: true, call: repaired === args.content ? call : { ...call, arguments: { ...call.arguments, content: repaired } } };
     }
     if (args.old_string === undefined && args.new_string === undefined) {
@@ -1020,6 +1028,46 @@ export class AgentSession {
       return { ok: false, error: `${relPath}: ${result.error}` };
     }
     return { ok: true, call: { ...call, arguments: { ...call.arguments, content: result.newContent } } };
+  }
+
+  /**
+   * The nudge for a task whose numbered steps or listed files were not all changed, or null. It stops after a nudge that was followed by no new change. Numbered steps are checked once some change was made (before
+   * that, the other checks decide). A list of files is checked always: a model that was refused and
+   * gave up has changed nothing.
+   */
+  private takeUnfinishedWorkNudge(task: string): { nudge: string; status: string } | null {
+    if (this.opts.hasWorkspace === false || this.unfinishedNudgesThisTask >= MAX_UNFINISHED_NUDGES) return null;
+    const steps = this.anyWriteSucceededThisTask ? unfinishedSteps(task, this.changedPathsThisTask) : [];
+    const files = steps.length > 0 ? [] : unfinishedFiles(task, this.changedPathsThisTask);
+    if (steps.length === 0 && files.length === 0) return null;
+    // A nudge that was followed by another changed file is progress, and does not use up the budget.
+    const size = this.changedPathsThisTask.size;
+    this.unfinishedNudgeStalls = size > this.lastUnfinishedNudgeSize ? 0 : this.unfinishedNudgeStalls + 1;
+    if (this.unfinishedNudgeStalls > MAX_UNFINISHED_STALLS) return null;
+    this.lastUnfinishedNudgeSize = size;
+    this.unfinishedNudgesThisTask++;
+    return steps.length > 0
+      ? { nudge: unfinishedStepsNudge(steps), status: `The task has steps that are not done yet (${steps.map((x) => x.number).join(", ")}). Asking the model to finish them.` }
+      : { nudge: unfinishedFilesNudge(files), status: `The task has files that were not changed (${files.join(", ")}). Asking the model to finish.` };
+  }
+
+  /**
+   * A write of the whole file that leaves almost nothing of a big file is a mistake, not an edit: a
+   * 3B model rewrote a 70-function file with a few lines when asked to add one line to it. In the
+   * auto-approve modes nobody sees it first. Returns the error to give the model, or null.
+   */
+  private async refuseWipe(relPath: unknown, content: string): Promise<string | null> {
+    if (typeof relPath !== "string") return null;
+    const resolved = await resolveWithinWorkspace(this.opts.workspaceRoot, relPath);
+    if (!resolved.ok) return null;
+    let existing: string;
+    try {
+      existing = await fs.readFile(resolved.abs, "utf8");
+    } catch {
+      return null; // a new file
+    }
+    if (existing.length < WIPE_MIN_CHARS || content.length >= existing.length * WIPE_RATIO) return null;
+    return `This would replace ${relPath} (${existing.length} characters) with much less text (${content.length} characters), which removes most of the file. To change part of a file, call edit_file with old_string and new_string. If you really mean to replace the whole file, call delete_file on it first.`;
   }
 
   getState(): AgentState {
@@ -1377,7 +1425,9 @@ export class AgentSession {
     this.projectScriptApprovedThisTask = false;
     this.wroteThisTask = false;
     this.changedPathsThisTask = new Set();
-    this.unfinishedStepNudgesThisTask = 0;
+    this.unfinishedNudgesThisTask = 0;
+    this.unfinishedNudgeStalls = 0;
+    this.lastUnfinishedNudgeSize = -1;
     this.anyWriteSucceededThisTask = false;
     this.writeSucceededSinceLastVerify = false;
     this.correctiveNudgeAttemptsThisTask = 0;
@@ -1413,6 +1463,11 @@ export class AgentSession {
         this.smallModelWarningShown = true;
         yield { type: "status", message: warning };
       }
+    }
+    // Every task: a small embedded model is about to do a task that names many files.
+    if (taskImpliesCreation(task)) {
+      const note = bigTaskNote(this.opts.model, namedFiles(task).length);
+      if (note) yield { type: "status", message: note };
     }
     yield* this.autoReadNamedFiles(task);
     yield* this.autoLoadSkills(task);
@@ -1824,6 +1879,15 @@ export class AgentSession {
     // success with nothing shown. Free some context and ask once
     // more; a second empty reply ends the task with a clear message.
     if (turn.content.trim() === "") {
+      // Work is left undone: say which, instead of the general "continue" nudge.
+      const unfinished = this.takeUnfinishedWorkNudge(task);
+      if (unfinished) {
+        this.messages.push({ role: "user", content: unfinished.nudge + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+        yield { type: "status", message: unfinished.status };
+        this.turn++;
+        this.state = "THINKING";
+        return "next-turn";
+      }
       if (!this.emptyReplyRetriedThisTask) {
         this.emptyReplyRetriedThisTask = true;
         yield { type: "status", message: "The model gave an empty reply. Trying once more." };
@@ -1890,19 +1954,16 @@ export class AgentSession {
       }
     }
 
-    // A task with numbered steps where one step names a file that nothing changed: the model
-    // did the first steps and stopped (seen with a 3B model, which also said it had done them all).
-    if (this.unfinishedStepNudgesThisTask < MAX_UNFINISHED_STEP_NUDGES && this.anyWriteSucceededThisTask && this.opts.hasWorkspace !== false) {
-      const skipped = unfinishedSteps(task, this.changedPathsThisTask);
-      if (skipped.length > 0) {
-        this.unfinishedStepNudgesThisTask++;
-        this.messages.push({ role: "assistant", content: turn.content });
-        this.messages.push({ role: "user", content: unfinishedStepsNudge(skipped) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
-        yield { type: "status", message: `The task has steps that are not done yet (${skipped.map((s) => s.number).join(", ")}). Asking the model to finish them.` };
-        this.turn++;
-        this.state = "THINKING";
-        return "next-turn";
-      }
+    // A task with numbered steps, or a list of files, where something named was never changed: the
+    // model did the first part and stopped (seen with a 3B model, which also said it had done it all).
+    const unfinished = this.takeUnfinishedWorkNudge(task);
+    if (unfinished) {
+      this.messages.push({ role: "assistant", content: turn.content });
+      this.messages.push({ role: "user", content: unfinished.nudge + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+      yield { type: "status", message: unfinished.status };
+      this.turn++;
+      this.state = "THINKING";
+      return "next-turn";
     }
 
     // An answer that shows code from a real project file the model never read is written
@@ -1955,6 +2016,13 @@ export class AgentSession {
       if (stillMissing.length > 0) {
         yield { type: "status", message: ungroundedWarning(stillMissing) };
       }
+    }
+
+    // The nudges ran out and part of the task is still undone: say so plainly. The answer above may claim that all of it is done.
+    if (this.opts.hasWorkspace !== false) {
+      const leftSteps = this.anyWriteSucceededThisTask ? unfinishedSteps(task, this.changedPathsThisTask).map((x) => `step ${x.number}`) : [];
+      const left = leftSteps.length > 0 ? leftSteps : unfinishedFiles(task, this.changedPathsThisTask);
+      if (left.length > 0) yield { type: "status", message: `Not everything the task names was changed: ${left.join(", ")}. The answer above may say otherwise. Check these, or send them as a new task.` };
     }
 
     if (this.writeSucceededSinceLastVerify) {

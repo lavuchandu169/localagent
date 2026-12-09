@@ -1,3 +1,5 @@
+import { BIG_TASK_FILES } from "./taskSteps.js";
+
 // Curated GGUF models for the embedded runtime (Section 22/23). Curated
 // rather than an arbitrary HF path so quantization and tool-call-format
 // compatibility are known-good. Resolved/downloaded via node-llama-cpp's
@@ -171,6 +173,19 @@ const TOO_SMALL_FOR_EDITS: ReadonlySet<string> = new Set<EmbeddedModelId>(["qwen
 export function smallModelEditWarning(model: string): string | null {
   if (!TOO_SMALL_FOR_EDITS.has(model) || !isEmbeddedModelId(model)) return null;
   return `${EMBEDDED_MODELS[model].name} is a very small model and frequently makes wrong edits. Examine each change before you accept it. For work that changes files, a larger model gives better results.`;
+}
+
+/** The embedded models that often skip some files of a task that names many. */
+const SMALL_FOR_BIG_TASKS: ReadonlySet<string> = new Set<EmbeddedModelId>(["qwen-coder-0.5b", "qwen-coder-1.5b", "qwen-coder-3b"]);
+
+/**
+ * A note for a task that names many files with a small model, or null. Tested live: the 3B model read
+ * five files, changed two, and rewrote two of them with almost nothing. A larger model, or a smaller
+ * task, is more reliable.
+ */
+export function bigTaskNote(model: string, fileCount: number): string | null {
+  if (fileCount < BIG_TASK_FILES || !SMALL_FOR_BIG_TASKS.has(model) || !isEmbeddedModelId(model)) return null;
+  return `This task names ${fileCount} files. ${EMBEDDED_MODELS[model].name} is a small model, and a small model often skips some files in a task this big. Check each change. A larger model, or one or two files at a time, gives better results.`;
 }
 
 export function isEmbeddedModelId(value: string): value is EmbeddedModelId {
