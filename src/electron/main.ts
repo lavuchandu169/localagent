@@ -448,6 +448,9 @@ app.whenReady().then(async () => {
     path.join(os.homedir(), ".localagent", "agents")
   );
 
+  // Stored in the app's own data folder, never in a project: a cloned repository cannot give itself access to a folder.
+  registry.extraFoldersFile = path.join(app.getPath("userData"), "extra-folders.json");
+
   // Tracks the AbortController for whichever agent:start-session call is
   // currently in flight, so agent:cancel-download has something to abort.
   // A single slot, not a map keyed by session id, is deliberate: the
