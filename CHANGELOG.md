@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.221 — 2026-12-10
+
+- Attach a PDF: read its text instead of refusing it
+
 ## v0.1.0-beta.220 — 2026-12-10
 
 - Add /folders: read-only access to folders outside the workspace
