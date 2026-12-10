@@ -370,7 +370,7 @@ Beyond the 10 curated models, the Model dropdown has a "Custom local model (Hugg
 
 A skill is a folder with a `SKILL.md` file. OpenClaw and ClawHub skills use the same idea, so you can bring one into a project.
 
-1. Get the skill folder on your computer. For example, install it with the OpenClaw tools, or download it. Localagent does not download anything for you.
+1. Get the skill folder on your computer. For example, install it with the OpenClaw tools, or download it. Localagent does not download anything for you. OpenClaw keeps skills in `<workspace>/skills`, `<workspace>/.agents/skills`, `~/.agents/skills`, and `~/.openclaw/skills`.
 2. Type `/import-skill` and the path of the folder, for example `/import-skill ~/.openclaw/skills/weather`.
 3. Read the preview. It shows the skill name, the trigger words, the files, and notes about risky text, for example a command that pipes a download into a shell.
 4. Type the same command with `--yes` at the end to save it.
@@ -380,6 +380,10 @@ A skill is a folder with a `SKILL.md` file. OpenClaw and ClawHub skills use the 
 - Only `.md` and `.txt` files are copied. Scripts, images and other files are listed in the preview as "not copied". Copy a script yourself only if you trust it.
 - A skill is only text for the model. A command that it suggests still goes through the normal approval. Even so, read a skill before you save it: third-party skill registries have held harmful skills.
 - A skill written for another agent can name tools that localagent does not have. Edit the text if the model gets confused.
+- If the skill has no `name`, the app uses the name of the folder. This is the same rule as OpenClaw.
+- OpenClaw skills write `{baseDir}` for the folder of the skill. The app changes it to the new folder, `.localagent/skills/<name>`, so the paths to the saved `.md` files stay correct.
+- If you give a folder that holds many skills, the app lists the skills that it found (up to 3 levels down). Give the path of one of them.
+- The preview warns about three things in the skill's `metadata`: programs or environment values that the skill needs (the app does not check them), a `command-dispatch` skill that runs an OpenClaw tool directly (this does not work in localagent), and `disable-model-invocation` (the skill is offered only when a task contains a trigger word).
 - The command does not replace a saved skill unless you add `--force`. It refuses a path that is a link, a protected path, or a project where `.localagent` is a link.
 
 ### Extra folders (read-only access outside the workspace)
