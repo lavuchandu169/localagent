@@ -64,6 +64,23 @@ console.log("\nriskNotes:");
   check("requirements in metadata are noted", riskNotes({ name: "n", description: "d", fields: { metadata: '{"requires":{"bins":["curl"]}}' }, body: "x" }).length === 1);
 }
 
+console.log("\nthe documented OpenClaw format:");
+{
+  const multi = parseForeignSkill("---\nname: gh-helper\ndescription: Work with GitHub\nmetadata:\n  {\n    \"openclaw\": { \"requires\": { \"bins\": [\"gh\", \"jq\"], \"env\": [\"GH_TOKEN\"] } }\n  }\n---\nbody");
+  check("a metadata block on several lines is kept", multi.ok && /requires/.test(multi.skill.fields.metadata ?? ""));
+  const notes = multi.ok ? riskNotes(multi.skill) : [];
+  check("it names the programs and environment values needed", notes.length === 1 && /gh, jq/.test(notes[0]!) && /GH_TOKEN/.test(notes[0]!));
+  const noName = parseForeignSkill("---\ndescription: Only a description\n---\nbody", "my-folder");
+  check("a missing name falls back to the folder name", noName.ok && noName.skill.name === "my-folder");
+  check("a missing name with no folder is an error", !parseForeignSkill("---\ndescription: d\n---\nbody").ok);
+  const dispatch = riskNotes({ name: "n", description: "d", fields: { "command-dispatch": "tool", "command-tool": "exec" }, body: "x" });
+  check("command-dispatch to a tool is noted", dispatch.length === 1 && /command-dispatch/.test(dispatch[0]!));
+  check("command-dispatch with another value is not noted", riskNotes({ name: "n", description: "d", fields: { "command-dispatch": "none" }, body: "x" }).length === 0);
+  const hidden = riskNotes({ name: "n", description: "d", fields: { "disable-model-invocation": "true" }, body: "x" });
+  check("disable-model-invocation is noted", hidden.length === 1 && /model's own prompt/.test(hidden[0]!));
+  check("disable-model-invocation false is not noted", riskNotes({ name: "n", description: "d", fields: { "disable-model-invocation": "false" }, body: "x" }).length === 0);
+}
+
 const base = await fs.mkdtemp(path.join(os.tmpdir(), "localagent-import-"));
 try {
   const src = path.join(base, "weather");
@@ -93,6 +110,22 @@ try {
   check("a link to a skill folder is refused", !(await planImport(path.join(base, "link"))).ok);
   check("a protected path is refused", !(await planImport(path.join(base, ".ssh", "skill"))).ok);
   check("the built SKILL.md loads with our parser", (() => { const p = parseSkillFrontmatter(buildSkillFile(plan)); return p.ok && p.name === "Weather Report" && p.triggers[0] === "weather report" && p.body.startsWith("# Weather"); })());
+
+
+  console.log("\nOpenClaw folders:");
+  const based = path.join(base, "based");
+  await fs.mkdir(based, { recursive: true });
+  await fs.writeFile(path.join(based, "SKILL.md"), "---\ndescription: Uses its own folder\n---\nRead {baseDir}/references/api.md and {baseDir}/notes.md.\n");
+  const basedPlan = await planImport(based);
+  check("a skill with no name takes its folder name", basedPlan.ok && basedPlan.plan.id === "based");
+  check("{baseDir} points at the saved skill folder", basedPlan.ok && basedPlan.plan.body === "Read .localagent/skills/based/references/api.md and .localagent/skills/based/notes.md." && !basedPlan.plan.body.includes("{baseDir}"));
+  const grouped = path.join(base, "grouped");
+  await fs.mkdir(path.join(grouped, "dev", "git"), { recursive: true });
+  await fs.mkdir(path.join(grouped, "web"), { recursive: true });
+  await fs.writeFile(path.join(grouped, "dev", "git", "SKILL.md"), "---\nname: git\ndescription: d\n---\nb");
+  await fs.writeFile(path.join(grouped, "web", "SKILL.md"), "---\nname: web\ndescription: d\n---\nb");
+  const groupedPlan = await planImport(grouped);
+  check("a folder of skills lists them", !groupedPlan.ok && /holds 2 skills: dev\/git, web/.test(groupedPlan.error));
 
   console.log("\nimportSkillCommand:");
   check("no path shows how to use it", /Type \/import-skill/.test(await importSkillCommand("", ws)));
