@@ -46,6 +46,7 @@ Everything in this document is real. It works today. For the list of gaps, see [
   - [Checkpoints, diffs, and file changes](#checkpoints-diffs-and-file-changes)
   - [Custom models: type a path or search Hugging Face](#custom-models-type-a-path-or-search-hugging-face)
   - [Import a skill from another agent](#import-a-skill-from-another-agent)
+  - [Attach a PDF](#attach-a-pdf)
   - [Mention a file with @](#mention-a-file-with-)
   - [Command palette](#command-palette)
   - [First-run onboarding](#first-run-onboarding)
@@ -383,6 +384,16 @@ A skill is a folder with a `SKILL.md` file. OpenClaw and ClawHub skills use the 
 - If you give a folder that holds many skills, the app lists the skills that it found (up to 3 levels down). Give the path of one of them.
 - The preview warns about three things in the skill's `metadata`: programs or environment values that the skill needs (the app does not check them), a `command-dispatch` skill that runs an OpenClaw tool directly (this does not work in localagent), and `disable-model-invocation` (the skill is offered only when a task contains a trigger word).
 - The command does not replace a saved skill unless you add `--force`. It refuses a path that is a link, a protected path, or a project where `.localagent` is a link.
+
+### Attach a PDF
+
+The attach button takes a PDF as well as images and text files. The app reads the text of the PDF on your computer and sends that text to the model, as it does for a text file. You can also mention a PDF with `@`, for example `@docs/spec.pdf`.
+
+- The PDF must have a text layer. A PDF that is only a scan of pictures has no text, and the app tells you so. The app does not do OCR.
+- The size limit is 20 MB. The text limit is 200 KB. If the text is longer, the app cuts it and adds a marker.
+- A PDF that has a password cannot be read.
+- The app reads the PDF only for its text. It does not run scripts that a PDF can hold, and it does not evaluate font code.
+- The app finds a PDF by the first bytes of the file, not by its name.
 
 ### Mention a file with @
 
