@@ -26,26 +26,29 @@ export interface ForeignSkill {
 }
 
 /** Reads the frontmatter of a SKILL.md written for another agent. Unlike ours it needs only name and description, and it allows lists and nested values (which are kept as raw text). */
-export function parseForeignSkill(raw: string): { ok: true; skill: ForeignSkill } | { ok: false; error: string } {
+export function parseForeignSkill(raw: string, fallbackName?: string): { ok: true; skill: ForeignSkill } | { ok: false; error: string } {
   const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
   if (!match) return { ok: false, error: "the file has no --- frontmatter block at its start." };
   const lines = match[1]!.split(/\r?\n/);
   const fields: Record<string, string> = {};
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const m = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line); // a top-level "key: value"; indented lines belong to the key above
+    const m = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(lines[i]!); // a top-level "key: value"
     if (!m) continue;
-    let value = m[2]!.trim();
-    if (/^[>|][+-]?$/.test(value)) {
-      const parts: string[] = [];
-      while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1]!)) parts.push(lines[++i]!.trim());
-      value = parts.join(" ");
+    // Indented lines under a key belong to it: a folded text, or a block such as the metadata mapping.
+    const continuation: string[] = [];
+    while (i + 1 < lines.length && (/^\s+\S/.test(lines[i + 1]!) || lines[i + 1]!.trim() === "")) {
+      const next = lines[++i]!.trim();
+      if (next) continuation.push(next);
     }
+    let value = m[2]!.trim();
+    value = /^[>|][+-]?$/.test(value) || value === "" ? continuation.join(" ") : continuation.length > 0 ? `${value} ${continuation.join(" ")}` : value;
     fields[m[1]!] = value.replace(/^(["'])([\s\S]*)\1$/, "$2");
   }
-  const { name, description, ...rest } = fields;
-  if (!name) return { ok: false, error: "the frontmatter has no name." };
+  const { name: listedName, description, ...rest } = fields;
+  // OpenClaw takes the name from the folder when the file has none.
+  const name = listedName || fallbackName;
+  if (!name) return { ok: false, error: "the frontmatter has no name, and the folder name is not usable." };
   if (!description) return { ok: false, error: "the frontmatter has no description." };
   return { ok: true, skill: { name, description, fields: rest, body: match[2]!.trim() } };
 }
@@ -70,6 +73,12 @@ export function triggersFor(skill: ForeignSkill): string[] {
   return [...new Set(candidates.map((t) => t.toLowerCase().trim()).filter((t) => t.length >= 3 && !t.includes(",")))];
 }
 
+/** The values of a list such as "bins": ["curl", "jq"] inside the metadata text. */
+function listIn(metadata: string, key: string): string[] {
+  const m = new RegExp(`["']?${key}["']?\\s*:\\s*\\[([^\\]]*)\\]`).exec(metadata);
+  return m ? m[1]!.split(",").map((t) => t.trim().replace(/^["']|["']$/g, "")).filter(Boolean) : [];
+};
+
 /** Things in a skill's text that deserve a second look. The skill only gives the model text, and a command still asks for approval, but the person should read it. */
 export function riskNotes(skill: ForeignSkill): string[] {
   const notes: string[] = [];
@@ -78,8 +87,14 @@ export function riskNotes(skill: ForeignSkill): string[] {
   if (/curl[^\n|]*\|\s*(ba|z)?sh|wget[^\n|]*\|\s*(ba|z)?sh/i.test(text)) notes.push("it pipes a download into a shell");
   if (/\bsudo\b|\brm\s+-rf\b|\bchmod\s+[0-7]*7[0-7]*\b/.test(text)) notes.push("it uses sudo, rm -rf or a wide chmod");
   if (/base64\s+(-d|--decode)|\beval\s*\(|\beval\s+"/i.test(text)) notes.push("it decodes or evaluates hidden text");
-  if (/[​-‏⁠﻿]/.test(text)) notes.push("it holds invisible characters");
-  if (skill.fields.metadata && /requires|env|bins|install/i.test(skill.fields.metadata)) notes.push("it lists requirements (programs or environment values) in its metadata");
+  if (/[\u200b-\u200f\u2060\ufeff]/.test(text)) notes.push("it holds invisible characters");
+  const metadata = skill.fields.metadata ?? "";
+  const bins = [...listIn(metadata, "bins"), ...listIn(metadata, "anyBins")];
+  const env = listIn(metadata, "env");
+  if (bins.length > 0 || env.length > 0) notes.push(`it expects ${[bins.length > 0 ? `the programs ${bins.join(", ")}` : "", env.length > 0 ? `the environment values ${env.join(", ")}` : ""].filter(Boolean).join(" and ")}, which are not checked here`);
+  else if (/requires|install/i.test(metadata)) notes.push("it lists requirements in its metadata, which are not checked here");
+  if (/command-dispatch/.test(Object.keys(skill.fields).join(" ")) && /tool/i.test(skill.fields["command-dispatch"] ?? "")) notes.push("it is built to run an OpenClaw tool directly (command-dispatch), which does not work here");
+  if (/^true$/i.test(skill.fields["disable-model-invocation"] ?? "")) notes.push("its author kept it out of the model's own prompt; here it is offered when a task contains a trigger word");
   return notes;
 }
 
@@ -125,6 +140,20 @@ async function collectFiles(dir: string, rel: string, depth: number, out: { file
   }
 }
 
+/** The folders below this one (up to 3 levels) that hold a SKILL.md, by path from this folder. */
+async function findSkillFolders(dir: string, rel = "", depth = 0): Promise<string[]> {
+  const found: string[] = [];
+  const entries = await fs.readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => []);
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+    const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+    if (await fs.lstat(path.join(dir, childRel, "SKILL.md")).then((st) => st.isFile(), () => false)) found.push(childRel);
+    else if (depth < 2) found.push(...(await findSkillFolders(dir, childRel, depth + 1)));
+  }
+  return found;
+}
+
 /** Reads a skill folder (or its SKILL.md) and works out what would be saved. Writes nothing. */
 export async function planImport(source: string): Promise<{ ok: true; plan: ImportPlan } | { ok: false; error: string }> {
   const given = path.resolve(expandHome(source));
@@ -150,13 +179,16 @@ export async function planImport(source: string): Promise<{ ok: true; plan: Impo
     if (st.size > MAX_SKILL_CHARS) return { ok: false, error: `SKILL.md is longer than ${MAX_SKILL_CHARS.toLocaleString("en-US")} characters.` };
     raw = await fs.readFile(skillFile, "utf8");
   } catch {
-    return { ok: false, error: "the folder has no SKILL.md." };
+    const inside = await findSkillFolders(dir);
+    return { ok: false, error: inside.length > 0 ? `the folder has no SKILL.md, but it holds ${inside.length} skill${inside.length === 1 ? "" : "s"}: ${inside.slice(0, 10).join(", ")}${inside.length > 10 ? ", ..." : ""}. Give the path of one of them.` : "the folder has no SKILL.md." };
   }
-  const parsed = parseForeignSkill(raw);
+  const parsed = parseForeignSkill(raw, path.basename(dir));
   if (!parsed.ok) return { ok: false, error: `SKILL.md: ${parsed.error}` };
   const skill = parsed.skill;
   const id = skillIdFor(skill.name);
   if (!id) return { ok: false, error: `the name "${skill.name}" cannot make a folder name (use letters and digits; "${PROJECT_INSTRUCTIONS_ID}" is reserved).` };
+  // OpenClaw writes {baseDir} for the skill's own folder. Here that folder is in the project.
+  skill.body = skill.body.split("{baseDir}").join(`.localagent/skills/${id}`);
   const triggers = triggersFor(skill);
   if (triggers.length === 0) return { ok: false, error: "the skill gives no trigger word of 3 characters or more, and its name is too short to use as one." };
   const collected = { files: [] as ImportPlan["files"], notCopied: [] as string[] };
