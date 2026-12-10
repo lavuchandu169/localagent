@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { extractText, getDocumentProxy } from "unpdf";
 
 export type PickedAttachment =
   | { name: string; kind: "image"; mediaType: string; dataBase64: string }
@@ -7,6 +8,8 @@ export type PickedAttachment =
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_TEXT_BYTES = 200 * 1024; // 200KB
+const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20MB
+/** More pages than this are read only up to this point: the text is cut to MAX_TEXT_BYTES anyway. */
 const TRUNCATION_MARKER = "\n…truncated…\n";
 
 interface ImageSignature {
@@ -54,6 +57,42 @@ async function readFilePrefix(filePath: string, byteCount: number): Promise<Buff
   }
 }
 
+
+/** True when the file starts with the "%PDF-" signature. Judged by the bytes, never by the file name. */
+function isPdf(prefix: Buffer): boolean {
+  return prefix.length >= 5 && prefix.subarray(0, 5).toString("latin1") === "%PDF-";
+}
+
+/**
+ * Reads the text of a PDF. A PDF is untrusted input, so: a size cap, no script or font evaluation
+ * (isEvalSupported false closes the pdf.js font-code-execution bug class), and no canvas or worker.
+ * A scanned PDF has pictures and no text, and it is refused with a clear message, because OCR is not part of this app.
+ */
+async function readPdf(name: string, buf: Buffer): Promise<PickedAttachment> {
+  if (buf.length > MAX_PDF_BYTES) {
+    throw new Error(`${name}: PDF is too large (${(buf.length / 1024 / 1024).toFixed(1)}MB, limit is 20MB).`);
+  }
+  let text: string;
+  try {
+    const pdf = await getDocumentProxy(new Uint8Array(buf), { isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 } as any);
+    try {
+      text = (await extractText(pdf, { mergePages: true })).text;
+    } finally {
+      await (pdf as { destroy?: () => Promise<void> }).destroy?.();
+    }
+  } catch (err) {
+    const reason = err instanceof Error && /password/i.test(err.message) ? "is protected with a password" : "could not be read";
+    throw new Error(`${name}: this PDF ${reason}.`);
+  }
+  text = text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (!text) throw new Error(`${name}: this PDF has no text in it (it may be a scan of pictures).`);
+  const bytes = Buffer.byteLength(text, "utf-8");
+  if (bytes > MAX_TEXT_BYTES) {
+    return { name, kind: "text", content: `${Buffer.from(text, "utf-8").subarray(0, MAX_TEXT_BYTES).toString("utf-8").replace(/\uFFFD$/, "")}${TRUNCATION_MARKER}`, truncated: true };
+  }
+  return { name, kind: "text", content: text };
+}
+
 /**
  * Reads and classifies one picked file — an image (by magic-number
  * signature) or text (by UTF-8 validity), never by extension. Throws for
@@ -83,6 +122,10 @@ export async function readAttachment(filePath: string): Promise<PickedAttachment
   const name = path.basename(filePath);
 
   const stat = await fs.stat(filePath);
+  if (isPdf(await readFilePrefix(filePath, 5))) {
+    if (stat.size > MAX_PDF_BYTES) throw new Error(`${name}: PDF is too large (${(stat.size / 1024 / 1024).toFixed(1)}MB, limit is 20MB).`);
+    return readPdf(name, await fs.readFile(filePath));
+  }
   if (stat.size > MAX_IMAGE_BYTES) {
     const prefix = await readFilePrefix(filePath, PREFIX_SNIFF_BYTES);
     const isRecognizedImage = detectImageMediaType(prefix) !== null;

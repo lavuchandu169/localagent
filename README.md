@@ -47,6 +47,7 @@ Everything in this document is real. It works today. For the list of gaps, see [
   - [Custom models: type a path or search Hugging Face](#custom-models-type-a-path-or-search-hugging-face)
   - [Import a skill from another agent](#import-a-skill-from-another-agent)
   - [Extra folders (read-only access outside the workspace)](#extra-folders-read-only-access-outside-the-workspace)
+  - [Attach a PDF](#attach-a-pdf)
   - [Mention a file with @](#mention-a-file-with-)
   - [Command palette](#command-palette)
   - [First-run onboarding](#first-run-onboarding)
@@ -397,6 +398,16 @@ By default the agent can only use the workspace folder. If the agent must read a
 - The same safety rules apply inside an extra folder as in the workspace. Protected files (`.env`, keys) are refused. A link that leads out of the folder is refused. Text that looks like a secret is removed.
 - A model that you use through the cloud sends what it reads to that provider. Add only folders that you accept to send there.
 - There is no setting that gives the agent your whole computer. A folder that you add is the limit.
+
+### Attach a PDF
+
+The attach button takes a PDF as well as images and text files. The app reads the text of the PDF on your computer and sends that text to the model, as it does for a text file. You can also mention a PDF with `@`, for example `@docs/spec.pdf`.
+
+- The PDF must have a text layer. A PDF that is only a scan of pictures has no text, and the app tells you so. The app does not do OCR.
+- The size limit is 20 MB. The text limit is 200 KB. If the text is longer, the app cuts it and adds a marker.
+- A PDF that has a password cannot be read.
+- The app reads the PDF only for its text. It does not run scripts that a PDF can hold, and it does not evaluate font code.
+- The app finds a PDF by the first bytes of the file, not by its name.
 
 ### Mention a file with @
 
