@@ -28,6 +28,13 @@ const server = http.createServer((rq, rs) => {
   let body = ""; rq.on("data", d => body += d); rq.on("end", () => {
     received.push(body);
     rs.writeHead(200, {"content-type":"text/event-stream"});
+    // A task that says "READ_EXTRA_FILE <path>" makes the fake model ask for that file with read_file. The next request carries the tool result.
+    let last; try { last = JSON.parse(body).messages.at(-1); } catch { last = null; }
+    const ask = last?.role === "user" && typeof last.content === "string" ? /READ_EXTRA_FILE (\S+)/.exec(last.content) : null;
+    if (ask) {
+      rs.write(`data: ${JSON.stringify({choices:[{delta:{tool_calls:[{index:0,id:"call_1",type:"function",function:{name:"read_file",arguments:JSON.stringify({path:ask[1]})}}]}}]})}\n\n`);
+      rs.write(`data: ${JSON.stringify({choices:[{delta:{},finish_reason:"tool_calls"}]})}\n\ndata: [DONE]\n\n`); rs.end(); return;
+    }
     rs.write(`data: ${JSON.stringify({choices:[{delta:{content:"Got it."}}]})}\n\n`);
     rs.write(`data: ${JSON.stringify({choices:[{delta:{},finish_reason:"stop"}]})}\n\ndata: [DONE]\n\n`); rs.end();
   });
@@ -141,6 +148,73 @@ try {
   const searchSent = received.slice(beforeSearch).join("\n");
   rec("the matching file and line reached the model", searchSent.includes("src/agent.ts (lines 1-") && searchSent.includes("MARKER_AGENT_TEXT = 42"));
   rec("the protected .env text did NOT reach the model through @codebase", !searchSent.includes("SUPER_SECRET_VALUE"));
+  // Attach a PDF: the text of the PDF reaches the model; a scan with no text is explained.
+  const pdfDir = fs.mkdtempSync(path.join(os.tmpdir(), "la-pdf-"));
+  const makePdf = (lines) => {
+    const content = lines.length ? `BT /F1 12 Tf 72 720 Td 14 TL ${lines.map(l => `(${l}) Tj T*`).join(" ")} ET` : "";
+    const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+    let out = "%PDF-1.4\n"; const offs = [];
+    objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const x = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map(o => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+    return Buffer.from(out, "latin1");
+  };
+  fs.writeFileSync(path.join(pdfDir, "cv.pdf"), makePdf(["PDF_MARKER_TEXT Senior Python Developer", "Skills: Python and Go"]));
+  fs.writeFileSync(path.join(pdfDir, "scan.pdf"), makePdf([]));
+  await app.evaluate(({dialog}, f) => { dialog.showOpenDialog = async () => ({canceled:false, filePaths:[f]}); }, path.join(pdfDir, "cv.pdf"));
+  await page.click("#attach-file");
+  await page.waitForFunction(() => /cv\.pdf/.test(document.getElementById("attachment-chips")?.innerText || ""), null, {timeout:20000});
+  rec("a PDF attached with the button shows as a chip", true);
+  const beforePdf = received.length;
+  await input.fill("what does the attachment say?"); await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  await input.press("Enter");
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 5, {timeout:20000});
+  const pdfSent = received.slice(beforePdf).join("\n");
+  rec("the text of the PDF reached the model", pdfSent.includes("PDF_MARKER_TEXT Senior Python Developer") && pdfSent.includes("Skills: Python and Go"));
+  await app.evaluate(({dialog}, f) => { dialog.showOpenDialog = async () => ({canceled:false, filePaths:[f]}); }, path.join(pdfDir, "scan.pdf"));
+  await page.click("#attach-file");
+  await page.waitForFunction(() => /no text in it/.test(document.body.innerText), null, {timeout:20000});
+  rec("a PDF with no text is explained to the person", true);
+  rec("the old 'not a recognized image' message is gone", !/not a recognized image/.test(await page.locator("body").innerText()));
+
+  // /folders: add an extra folder, and the agent reads it through the real read_file tool. Protected files and folders that were not added stay refused.
+  const extra = fs.mkdtempSync(path.join(os.tmpdir(), "la-extra-")); const other = fs.mkdtempSync(path.join(os.tmpdir(), "la-other-"));
+  fs.writeFileSync(path.join(extra, "notes.txt"), "EXTRA_MARKER_TEXT remember the milk\n");
+  fs.writeFileSync(path.join(extra, ".env"), "EXTRA_SECRET=EXTRA_SECRET_VALUE\n");
+  fs.writeFileSync(path.join(other, "private.txt"), "OTHER_MARKER_TEXT\n");
+  const slash = async (text, wait) => { await input.fill(text); await page.waitForTimeout(150); await input.press("Escape").catch(()=>{}); await input.press("Enter"); await page.waitForFunction(wait, null, {timeout:20000}); };
+  const beforeFolders = received.length;
+  await slash(`/folders add ${os.homedir()}`, () => /Not added/.test(document.body.innerText));
+  rec("/folders refuses the home folder", true);
+  await slash(`/folders add ${extra}`, () => /Added .*la-extra-/.test(document.body.innerText));
+  rec("/folders add accepts a folder", true);
+  rec("the list is stored in the app data folder, not the project", fs.readFileSync(path.join(ud, "extra-folders.json"), "utf8").includes(path.basename(extra)) && !fs.existsSync(path.join(ws, ".localagent/extra-folders.json")));
+  rec("the /folders commands never reached the model", received.length === beforeFolders);
+  const beforeRead = received.length;
+  await input.fill(`READ_EXTRA_FILE ${path.join(extra, "notes.txt")}`); await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  await input.press("Enter");
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 6, {timeout:30000});
+  const toolMsg = (() => { try { return JSON.parse(received.slice(beforeRead).at(-1)).messages.filter(m => m.role === "tool").at(-1)?.content ?? "(no tool message)"; } catch { return "(unparsed)"; } })();
+  rec("the agent read a file in the extra folder", received.slice(beforeRead).join("\n").includes("EXTRA_MARKER_TEXT remember the milk"), String(toolMsg).slice(0, 300));
+  const beforeEnv = received.length;
+  await input.fill(`READ_EXTRA_FILE ${path.join(extra, ".env")}`); await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  await input.press("Enter");
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 7, {timeout:30000});
+  rec("a protected file in the extra folder did NOT reach the model", !received.slice(beforeEnv).join("\n").includes("EXTRA_SECRET_VALUE"));
+  const beforeOther = received.length;
+  await input.fill(`READ_EXTRA_FILE ${path.join(other, "private.txt")}`); await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  await input.press("Enter");
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 8, {timeout:30000});
+  rec("a folder that was not added did NOT reach the model", !received.slice(beforeOther).join("\n").includes("OTHER_MARKER_TEXT"));
+  await slash(`/folders remove ${extra}`, () => /Removed\./.test(document.body.innerText));
+  const beforeGone = received.length;
+  await input.fill(`READ_EXTRA_FILE ${path.join(extra, "notes.txt")}`); await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  await input.press("Enter");
+  await page.waitForFunction((n) => (document.body.innerText.match(/Got it\./g) || []).length >= n, 9, {timeout:30000});
+  // Each request carries the whole conversation, so look at the newest tool result only.
+  const goneMsg = (() => { try { return String(JSON.parse(received.at(-1)).messages.filter(m => m.role === "tool").at(-1)?.content ?? ""); } catch { return ""; } })();
+  rec("after /folders remove the folder is refused again", received.length > beforeGone && /"ok":false/.test(goneMsg) && !goneMsg.includes("EXTRA_MARKER_TEXT"), goneMsg.slice(0, 160));
+
   // A session with no chosen folder runs in the home folder: nothing may be offered or read there.
   const ud2 = fs.mkdtempSync(path.join(os.tmpdir(), "la-mention-ud2-"));
   const app2 = await playwright._electron.launch({ executablePath: electronPath, args: [path.join(ROOT, "dist/electron/main.js"), `--user-data-dir=${ud2}`], cwd: ROOT, env });
@@ -162,5 +236,5 @@ try {
     rec("with no workspace folder, the person is told to choose one", /No files were attached/.test(await page2.locator("#event-log").innerText()));
   } finally { await app2.close().catch(() => {}); fs.rmSync(ud2, { recursive: true, force: true }); }
   code = results.every(Boolean) ? 0 : 1;
-} catch (e) { console.error("ERROR", e); code = 2; } finally { await app.close().catch(()=>{}); server.close(); fs.rmSync(ws,{recursive:true,force:true}); fs.rmSync(ud,{recursive:true,force:true}); }
+} catch (e) { console.error("ERROR", e); code = 2; } finally { await app.close().catch(()=>{}); server.close(); fs.rmSync(ws,{recursive:true,force:true}); for (const d of fs.readdirSync(os.tmpdir())) if (/^la-(pdf|extra|other)-/.test(d)) fs.rmSync(path.join(os.tmpdir(), d), {recursive:true,force:true}); fs.rmSync(ud,{recursive:true,force:true}); }
 console.log(code === 0 ? "ALL PASS" : "FAILED"); process.exit(code);

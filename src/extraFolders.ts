@@ -110,8 +110,12 @@ export function withExtraFolders(tool: Tool, getFolders: () => string[]): Tool {
     async execute(input: any, ctx: ToolContext) {
       const raw = typeof input?.path === "string" ? input.path : null;
       if (raw === null || !path.isAbsolute(raw)) return tool.execute(input, ctx);
-      const target = path.resolve(raw);
-      if (isWithin(target, path.resolve(ctx.workspaceRoot))) return tool.execute(input, ctx);
+      const typed = path.resolve(raw);
+      if (isWithin(typed, path.resolve(ctx.workspaceRoot))) return tool.execute(input, ctx);
+      // The stored folders are real paths, so the requested path is compared by its real path too.
+      // Without this a folder reached through a link (such as /tmp on a Mac) never matched.
+      // A link inside the folder that leads out of it resolves to a path outside it, so it does not match either.
+      const target = await fs.realpath(typed).catch(() => typed);
       const folder = getFolders().find((f) => isWithin(target, f));
       if (!folder) return tool.execute(input, ctx);
       const scoped = await tool.execute({ ...input, path: path.relative(folder, target) || "." }, { ...ctx, workspaceRoot: folder });

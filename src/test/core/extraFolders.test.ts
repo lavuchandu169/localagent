@@ -97,6 +97,15 @@ try {
   check("a workspace file still reads", r7.ok && text(r7).includes("workspace file"));
   const r8 = await read.execute({ path: path.join(ws, "main.txt") }, ctx);
   check("a full path in the workspace still reads", r8.ok && text(r8).includes("workspace file"));
+  // A folder reached through a link: the stored folder is the real path, the model types the linked one.
+  const linked = path.join(base, "notes-link");
+  await fs.symlink(notes, linked);
+  const r10 = await read.execute({ path: path.join(linked, "todo.txt") }, ctx);
+  check("a path that reaches the folder through a link is read", r10.ok && text(r10).includes("buy milk"));
+  const r11 = await read.execute({ path: path.join(linked, ".env") }, ctx);
+  check("a protected file is still refused through the link", !r11.ok && !JSON.stringify(r11).includes("abc"));
+  const r12 = await read.execute({ path: path.join(linked, "link.txt") }, ctx);
+  check("a link that leads out of the folder is still refused through the link", !r12.ok && !JSON.stringify(r12).includes("private data"));
   const sibling = path.join(base, "notes-evil");
   await fs.mkdir(sibling);
   await fs.writeFile(path.join(sibling, "x.txt"), "evil\n");
