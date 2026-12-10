@@ -46,6 +46,7 @@ Everything in this document is real. It works today. For the list of gaps, see [
   - [Checkpoints, diffs, and file changes](#checkpoints-diffs-and-file-changes)
   - [Custom models: type a path or search Hugging Face](#custom-models-type-a-path-or-search-hugging-face)
   - [Import a skill from another agent](#import-a-skill-from-another-agent)
+  - [Extra folders (read-only access outside the workspace)](#extra-folders-read-only-access-outside-the-workspace)
   - [Mention a file with @](#mention-a-file-with-)
   - [Command palette](#command-palette)
   - [First-run onboarding](#first-run-onboarding)
@@ -240,6 +241,7 @@ A task that starts with `/` and a command name is a command. The app and the CLI
 | Command | What it does |
 |---|---|
 | `/help` | Shows the list of commands. |
+| `/folders` | Lets the agent read folders outside the workspace. Refer to [Extra folders](#extra-folders-read-only-access-outside-the-workspace). Desktop app only, and a workspace folder must be chosen. |
 | `/import-skill` | Brings a skill from another agent into the project, for example an OpenClaw skill folder: `/import-skill ~/.openclaw/skills/weather`. The app shows what it would save: the name, the trigger words, the files, and any risky text. Nothing is saved until you type the same command again with `--yes`. Refer to [Import a skill from another agent](#import-a-skill-from-another-agent). Desktop app only, and a workspace folder must be chosen. |
 | `/edit` | Changes one file, or only some lines of it: `/edit src/app.ts:10-30 make this function async`. The lines are optional. The app attaches the lines (or the file) to your message, and the agent changes them with `edit_file`, so you see each change as a diff and approve it as for any other edit. The agent is told to change nothing else. Desktop app only, and a workspace folder must be chosen. |
 | `/compact` | Replaces the older turns of the session with a summary now. Refer to [Long conversations](#long-conversations). Desktop app only. |
@@ -257,7 +259,7 @@ To make your own command:
 Example: with a file `review.md` that contains `Review $ARGUMENTS for bugs. Do not change files.`, the task `/review src/parser.ts` sends `Review src/parser.ts for bugs. Do not change files.`
 
 - The app reads commands from your home folder only, not from the workspace. A repository that you cloned cannot add a command.
-- A file cannot replace `/help`, `/edit`, `/import-skill`, `/compact`, `/memory`, `/remember`, or `/forget`.
+- A file cannot replace `/help`, `/edit`, `/folders`, `/import-skill`, `/compact`, `/memory`, `/remember`, or `/forget`.
 - A path at the start of a task, such as `/Users/me/a.ts has a bug`, is not a command.
 
 ## Helpers
@@ -383,6 +385,18 @@ A skill is a folder with a `SKILL.md` file. OpenClaw and ClawHub skills use the 
 - If you give a folder that holds many skills, the app lists the skills that it found (up to 3 levels down). Give the path of one of them.
 - The preview warns about three things in the skill's `metadata`: programs or environment values that the skill needs (the app does not check them), a `command-dispatch` skill that runs an OpenClaw tool directly (this does not work in localagent), and `disable-model-invocation` (the skill is offered only when a task contains a trigger word).
 - The command does not replace a saved skill unless you add `--force`. It refuses a path that is a link, a protected path, or a project where `.localagent` is a link.
+
+### Extra folders (read-only access outside the workspace)
+
+By default the agent can only use the workspace folder. If the agent must read another folder, for example your notes, add it as an extra folder.
+
+- Type `/folders add /full/path/to/folder` to add a folder. Type `/folders` to see the list. Type `/folders remove /full/path/to/folder` to remove one.
+- The agent can read, list and search an extra folder with a full path. It cannot change anything there. Editing, deleting and running commands stay inside the workspace.
+- Each workspace has its own list, with up to 8 folders. The list is kept in the app's own data folder, not in the project. A repository that you cloned cannot add a folder for itself.
+- The app refuses a folder that is too wide: the top of a drive, your home folder, a folder that holds your home folder, and a protected folder such as `.ssh`.
+- The same safety rules apply inside an extra folder as in the workspace. Protected files (`.env`, keys) are refused. A link that leads out of the folder is refused. Text that looks like a secret is removed.
+- A model that you use through the cloud sends what it reads to that provider. Add only folders that you accept to send there.
+- There is no setting that gives the agent your whole computer. A folder that you add is the limit.
 
 ### Mention a file with @
 
@@ -628,6 +642,7 @@ This is a real, [source-traced](https://github.com/tt-a1i/archify) diagram. It i
 | `src/protected.ts` | Protected-path matching and secret redaction |
 | `src/memory.ts` / `src/tools/remember.ts` | Saved notes that carry from one conversation to the next, and the approval-gated tool that saves them |
 | `src/codeSearch.ts` / `src/workspaceFiles.ts` | The keyword index that `search_code` and `@codebase` use, and the safe list of workspace files that the index and the `@` list share |
+| `src/extraFolders.ts` | `/folders`: the list of extra read-only folders, the check of a folder, and the wrapper that lets the read tools use them |
 | `src/skillImport.ts` | `/import-skill`: reads a skill written for another agent, shows a preview, and saves it as a localagent skill |
 | `src/mentions.ts` / `src/electron/mentionFiles.ts` | The rules for `@` file mentions, and the safe listing and reading of mentioned files |
 | `src/checkpoints.ts` / `src/changesSince.ts` | Scratch-index checkpoint/revert and the "Files changed" diff computation |

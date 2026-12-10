@@ -1,6 +1,7 @@
 import { loadHooks } from "../hooks.js";
 import { resolveSlashCommand } from "../slashCommands.js";
 import { formatMemoryForPrompt, loadMemory } from "../memory.js";
+import { listExtraFolders } from "../extraFolders.js";
 import { addAllowedCommand, clearAllowedCommands, listAllowedCommands } from "../commandRules.js";
 import crypto from "node:crypto";
 import os from "node:os";
@@ -77,6 +78,8 @@ interface SessionEntry {
   pendingApprovals: Map<string, (response: PermissionResponse) => void>;
   /** At most one pending plan approval per session (only turn 1 of a task is ever gated) — a mutable single-slot object rather than a Map, wired into AgentSession's onPlanApprovalNeeded before this entry exists (see startSession), same reason pendingApprovals is a pre-built Map rather than something attached after the fact. */
   pendingPlanApproval: { resolve: ((approved: boolean) => void) | null };
+  /** The extra read-only folders of this session's workspace. The read tools look at `list` on every call, so a change applies at once. */
+  extraFolders: { list: string[] };
   events: AgentEvent[];
   title: string | null;
   createdAt: number;
@@ -133,6 +136,14 @@ export interface SessionRegistry {
   /** The user's own folder of saved memory (see memory.ts). Undefined turns memory off. */
   memoryDir?: string;
   agentsDir?: string;
+  /** Where each workspace's extra read-only folders are stored (see extraFolders.ts). Undefined turns the feature off. Kept in the app's data folder, never in a project. */
+  extraFoldersFile?: string;
+}
+
+/** Reads the extra folders of the session's current workspace again. A failed read leaves no folders, which is the safe side. */
+async function reloadExtraFolders(registry: SessionRegistry, entry: SessionEntry): Promise<void> {
+  const file = registry.extraFoldersFile;
+  entry.extraFolders.list = file && entry.session.hasChosenWorkspace() ? await listExtraFolders(file, entry.session.getWorkspaceRoot()).catch(() => []) : [];
 }
 
 export function createSessionRegistry(
@@ -340,7 +351,9 @@ export async function startSession(
   const pendingApprovals = new Map<string, (response: PermissionResponse) => void>();
   const pendingPlanApproval: { resolve: ((approved: boolean) => void) | null } = { resolve: null };
   const hasWorkspace = config.workspaceRoot !== undefined;
+  const extraFolders = { list: [] as string[] };
   const workspaceRoot = config.workspaceRoot ?? os.homedir();
+  if (registry.extraFoldersFile && hasWorkspace) extraFolders.list = await listExtraFolders(registry.extraFoldersFile, workspaceRoot).catch(() => []);
 
   // Starting a session under an id that's already live (a resume of a
   // session whose previous in-memory entry was never cleaned up) must not
@@ -358,7 +371,7 @@ export async function startSession(
     model: modelIdFor(config.provider),
     provider,
     // The small embedded models misuse extra planning tools; every other provider gets the task list and the helper.
-    tools: defaultToolRegistry(deps.getExtraTools ?? (() => []), { taskList: config.provider.kind !== "embedded", delegate: config.provider.kind !== "embedded", webSearch: config.provider.kind !== "embedded", memory: registry.memoryDir !== undefined && config.provider.kind !== "embedded", codeSearch: config.provider.kind !== "embedded" }),
+    tools: defaultToolRegistry(deps.getExtraTools ?? (() => []), { extraFolders: registry.extraFoldersFile && hasWorkspace ? () => extraFolders.list : undefined, taskList: config.provider.kind !== "embedded", delegate: config.provider.kind !== "embedded", webSearch: config.provider.kind !== "embedded", memory: registry.memoryDir !== undefined && config.provider.kind !== "embedded", codeSearch: config.provider.kind !== "embedded" }),
     memoryDir: registry.memoryDir,
     agentsDir: registry.agentsDir,
     memoryNotes: registry.memoryDir ? formatMemoryForPrompt(await loadMemory(registry.memoryDir, hasWorkspace ? workspaceRoot : null)) : undefined,
@@ -414,6 +427,7 @@ export async function startSession(
     provider,
     pendingApprovals,
     pendingPlanApproval,
+    extraFolders,
     events: deps.resume ? [...deps.resume.priorEvents] : [],
     title: deps.resume?.title ?? null,
     createdAt: deps.resume?.createdAt ?? Date.now(),
@@ -458,6 +472,9 @@ export function updateLiveSessionSettings(
   // real one.
   if (updates.workspaceRoot !== undefined) {
     entry.session.setWorkspaceRoot(updates.workspaceRoot, true);
+    // The new workspace has its own extra folders. Until they load, none apply.
+    entry.extraFolders.list = [];
+    void reloadExtraFolders(registry, entry).catch(() => {});
     // The new workspace has its own always-allowed commands.
     void reloadCommandRules(registry).catch(() => {});
     // And its own project notes.
@@ -790,7 +807,8 @@ async function doRunTask(
     // both would just save the same final state twice.
     // A task that starts with "/name" is a command: it is handled here
     // and only an expanded custom command ever reaches the model.
-    const resolved = await resolveSlashCommand(task, registry.commandsDir, registry.memoryDir ? { dir: registry.memoryDir, workspaceRoot: entry.session.hasChosenWorkspace() ? entry.session.getWorkspaceRoot() : null } : undefined, entry.session.hasChosenWorkspace() ? entry.session.getWorkspaceRoot() : null);
+    const resolved = await resolveSlashCommand(task, registry.commandsDir, registry.memoryDir ? { dir: registry.memoryDir, workspaceRoot: entry.session.hasChosenWorkspace() ? entry.session.getWorkspaceRoot() : null } : undefined, entry.session.hasChosenWorkspace() ? entry.session.getWorkspaceRoot() : null, registry.extraFoldersFile);
+    if (resolved.kind === "message") await reloadExtraFolders(registry, entry);
     const events: AsyncIterable<AgentEvent> =
       resolved.kind === "compact"
         ? entry.session.compactNow()

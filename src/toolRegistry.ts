@@ -1,3 +1,4 @@
+import { withExtraFolders } from "./extraFolders.js";
 import type { Tool } from "./types.js";
 import { readFileTool } from "./tools/readFile.js";
 import { listDirectoryTool } from "./tools/listDirectory.js";
@@ -61,7 +62,7 @@ export class ToolRegistry {
 export function defaultToolRegistry(
   getExtraTools: () => Tool[] = () => [],
   /** taskList adds update_todos, delegate adds delegate_task and webSearch adds web_search, codeSearch adds search_code. All of these are off by default: an extra always-available tool misleads small local models (see the load_skill note below), so callers turn them on only for a capable model. */
-  options: { taskList?: boolean; delegate?: boolean; webSearch?: boolean; memory?: boolean; codeSearch?: boolean } = {}
+  options: { taskList?: boolean; delegate?: boolean; webSearch?: boolean; memory?: boolean; codeSearch?: boolean; extraFolders?: () => string[] } = {}
 ): ToolRegistry {
   // Deliberately NOT registered here: a "load_skill" tool. Live-tested
   // regression (see toolRegistry.test.ts and tools/loadSkill.ts) — a 3B
@@ -71,8 +72,10 @@ export function defaultToolRegistry(
   // task. A model only ever encounters the name "load_skill" now via
   // agent.ts's own dispatch-level fallback (its "unknown tool" branch),
   // never as a listed, choosable tool.
+  const getFolders = options.extraFolders;
+  const reads = [readFileTool, listDirectoryTool, findFilesTool, grepTool].map((t) => (getFolders ? withExtraFolders(t, getFolders) : t));
   return new ToolRegistry(
-    [readFileTool, listDirectoryTool, findFilesTool, grepTool, editFileTool, deleteFileTool, runCommandTool, fetchUrlTool, ...(options.taskList ? [updateTodosTool] : []), ...(options.delegate ? [delegateTaskTool, delegateTasksTool, delegateWorkTool] : []), ...(options.webSearch ? [webSearchTool] : []), ...(options.memory ? [rememberTool] : []), ...(options.codeSearch ? [searchCodeTool] : [])],
+    [...reads, editFileTool, deleteFileTool, runCommandTool, fetchUrlTool, ...(options.taskList ? [updateTodosTool] : []), ...(options.delegate ? [delegateTaskTool, delegateTasksTool, delegateWorkTool] : []), ...(options.webSearch ? [webSearchTool] : []), ...(options.memory ? [rememberTool] : []), ...(options.codeSearch ? [searchCodeTool] : [])],
     getExtraTools
   );
 }
