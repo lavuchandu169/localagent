@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.219 — 2026-12-10
+
+- Match OpenClaw's documented skill format in /import-skill
+
 ## v0.1.0-beta.218 — 2026-12-10
 
 - Add /import-skill: bring a skill from another agent into the project
