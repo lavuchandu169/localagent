@@ -45,6 +45,7 @@ Everything in this document is real. It works today. For the list of gaps, see [
   - [Organization](#organization)
   - [Checkpoints, diffs, and file changes](#checkpoints-diffs-and-file-changes)
   - [Custom models: type a path or search Hugging Face](#custom-models-type-a-path-or-search-hugging-face)
+  - [Import a skill from another agent](#import-a-skill-from-another-agent)
   - [Mention a file with @](#mention-a-file-with-)
   - [Command palette](#command-palette)
   - [First-run onboarding](#first-run-onboarding)
@@ -239,6 +240,7 @@ A task that starts with `/` and a command name is a command. The app and the CLI
 | Command | What it does |
 |---|---|
 | `/help` | Shows the list of commands. |
+| `/import-skill` | Brings a skill from another agent into the project, for example an OpenClaw skill folder: `/import-skill ~/.openclaw/skills/weather`. The app shows what it would save: the name, the trigger words, the files, and any risky text. Nothing is saved until you type the same command again with `--yes`. Refer to [Import a skill from another agent](#import-a-skill-from-another-agent). Desktop app only, and a workspace folder must be chosen. |
 | `/edit` | Changes one file, or only some lines of it: `/edit src/app.ts:10-30 make this function async`. The lines are optional. The app attaches the lines (or the file) to your message, and the agent changes them with `edit_file`, so you see each change as a diff and approve it as for any other edit. The agent is told to change nothing else. Desktop app only, and a workspace folder must be chosen. |
 | `/compact` | Replaces the older turns of the session with a summary now. Refer to [Long conversations](#long-conversations). Desktop app only. |
 | `/memory` | Shows the saved notes with numbers. Refer to [Memory between conversations](#memory-between-conversations). |
@@ -255,7 +257,7 @@ To make your own command:
 Example: with a file `review.md` that contains `Review $ARGUMENTS for bugs. Do not change files.`, the task `/review src/parser.ts` sends `Review src/parser.ts for bugs. Do not change files.`
 
 - The app reads commands from your home folder only, not from the workspace. A repository that you cloned cannot add a command.
-- A file cannot replace `/help`, `/edit`, `/compact`, `/memory`, `/remember`, or `/forget`.
+- A file cannot replace `/help`, `/edit`, `/import-skill`, `/compact`, `/memory`, `/remember`, or `/forget`.
 - A path at the start of a task, such as `/Users/me/a.ts has a bug`, is not a command.
 
 ## Helpers
@@ -361,6 +363,22 @@ Every proposed edit shows you the real colored diff before you approve it. Each 
 ### Custom models: type a path or search Hugging Face
 
 Beyond the 10 curated models, the Model dropdown has a "Custom local model (Hugging Face GGUF)…" option. Use it to type any `hf:org/repo:quant` path directly. The app downloads and runs this model exactly like a curated one. You need no app update to try something new. A search box above the field queries Hugging Face's GGUF listings directly. Type a keyword, select a result, and the app fills in the path for you. It defaults to the `Q4_K_M` quant; you can edit this if a repo does not ship that quant. Unlike the curated list, the app runs no quality check and no tool-call-format check on a custom model.
+
+### Import a skill from another agent
+
+A skill is a folder with a `SKILL.md` file. OpenClaw and ClawHub skills use the same idea, so you can bring one into a project.
+
+1. Get the skill folder on your computer. For example, install it with the OpenClaw tools, or download it. Localagent does not download anything for you.
+2. Type `/import-skill` and the path of the folder, for example `/import-skill ~/.openclaw/skills/weather`.
+3. Read the preview. It shows the skill name, the trigger words, the files, and notes about risky text, for example a command that pipes a download into a shell.
+4. Type the same command with `--yes` at the end to save it.
+
+- The skill is saved in the project, in `.localagent/skills/<name>/`. A skill that you save there is offered when a task contains one of its trigger words. The agent asks you to approve each time the skill is loaded.
+- A localagent skill needs a list of trigger words. An OpenClaw skill has none, so the app uses the skill name (or the `triggers` list, if the skill has one). The preview shows the words. You can edit the saved `SKILL.md` later.
+- Only `.md` and `.txt` files are copied. Scripts, images and other files are listed in the preview as "not copied". Copy a script yourself only if you trust it.
+- A skill is only text for the model. A command that it suggests still goes through the normal approval. Even so, read a skill before you save it: third-party skill registries have held harmful skills.
+- A skill written for another agent can name tools that localagent does not have. Edit the text if the model gets confused.
+- The command does not replace a saved skill unless you add `--force`. It refuses a path that is a link, a protected path, or a project where `.localagent` is a link.
 
 ### Mention a file with @
 
@@ -606,6 +624,7 @@ This is a real, [source-traced](https://github.com/tt-a1i/archify) diagram. It i
 | `src/protected.ts` | Protected-path matching and secret redaction |
 | `src/memory.ts` / `src/tools/remember.ts` | Saved notes that carry from one conversation to the next, and the approval-gated tool that saves them |
 | `src/codeSearch.ts` / `src/workspaceFiles.ts` | The keyword index that `search_code` and `@codebase` use, and the safe list of workspace files that the index and the `@` list share |
+| `src/skillImport.ts` | `/import-skill`: reads a skill written for another agent, shows a preview, and saves it as a localagent skill |
 | `src/mentions.ts` / `src/electron/mentionFiles.ts` | The rules for `@` file mentions, and the safe listing and reading of mentioned files |
 | `src/checkpoints.ts` / `src/changesSince.ts` | Scratch-index checkpoint/revert and the "Files changed" diff computation |
 | `src/mcpToolAdapter.ts` | Adapts a connected MCP server's tools into this app's own `Tool` shape |

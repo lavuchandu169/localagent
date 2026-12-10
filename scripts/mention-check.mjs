@@ -115,6 +115,21 @@ try {
   const editSent = received.slice(beforeEdit).join("\n");
   rec("/edit sends the numbered line", editSent.includes("1: export const x = 1;"));
   rec("/edit tells the model which lines and what to do", editSent.includes("lines 1 to 1 of src/tools/readFile.ts") && editSent.includes("add a comment above this line"));
+  // /import-skill: a preview first, saved only with --yes, and the model is never involved.
+  const skillSrc = fs.mkdtempSync(path.join(os.tmpdir(), "la-skill-src-"));
+  fs.writeFileSync(path.join(skillSrc, "SKILL.md"), "---\nname: Tide Table\ndescription: Tell the tide times for a harbour.\n---\n\nUse the harbour name and answer in one line.\n");
+  const beforeSkill = received.length;
+  await input.fill(`/import-skill ${skillSrc}`);
+  await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  await input.press("Enter");
+  await page.waitForFunction(() => document.body.innerText.includes("Nothing is saved yet"), null, {timeout:20000});
+  rec("/import-skill shows a preview and saves nothing", !fs.existsSync(path.join(ws, ".localagent/skills/tide-table")));
+  await input.fill(`/import-skill ${skillSrc} --yes`);
+  await page.waitForTimeout(150); await input.press("Escape").catch(()=>{});
+  await input.press("Enter");
+  await page.waitForFunction(() => document.body.innerText.includes("Saved the skill"), null, {timeout:20000});
+  rec("/import-skill --yes saves the skill in the workspace", fs.readFileSync(path.join(ws, ".localagent/skills/tide-table/SKILL.md"), "utf8").includes("triggers: [tide table]"));
+  rec("/import-skill never reached the model", received.length === beforeSkill);
   // @codebase: the list offers it, and the places that match the question reach the model.
   await input.fill(""); await input.pressSequentially("@codeb"); await page.waitForSelector("#mention-list:not([hidden])");
   rec("the list offers @codebase", (await page.locator(".mention-name").allTextContents()).includes("codebase"));
