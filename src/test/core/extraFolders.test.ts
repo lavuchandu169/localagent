@@ -105,7 +105,7 @@ try {
 
   const list = withExtraFolders(listDirectoryTool, () => folders);
   const l1 = await list.execute({ path: notes }, ctx);
-  check("a listing works and says which folder it is relative to", l1.ok && text(l1).includes("todo.txt") && text(l1).includes(notes));
+  check("a listing works and says which folder it is relative to", l1.ok && text(l1).includes("todo.txt") && (l1.output as { relativeTo?: string }).relativeTo === notes);
   const g = withExtraFolders(grepTool, () => folders);
   const g1 = await g.execute({ pattern: "milk", path: notes }, ctx);
   check("a search works in the folder", g1.ok && text(g1).includes("todo.txt"));
