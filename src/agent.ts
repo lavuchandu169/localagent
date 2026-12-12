@@ -1183,6 +1183,8 @@ export class AgentSession {
     yield { type: "permission.request", call, decision: "ALLOW" };
     yield { type: "tool.start", call };
     yield { type: "tool.result", call, result };
+    // The names in the listing are seen, so an answer that names them is not "from memory".
+    this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
     this.messages.push({ role: "assistant", content: "", tool_calls: [call] });
     this.messages.push({ role: "tool", tool_call_id: call.id, name: "list_directory", content: toolResultText(result, this.resultBudgetChars()) });
   }

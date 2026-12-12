@@ -160,6 +160,12 @@ try {
     check("the answer comes from that one listing", events.filter((e) => e.type === "tool.start").length === 1);
   }
   {
+    // Seen with a real 3B model: the answer named files from the listing, the "unread file" check sent it to read one, and it described only that file.
+    const { session: s } = session([final("The folder holds src/math.js and package.json.")]);
+    const events = await collect(s, "ok what's in my project folder");
+    check("an answer that names files from the listing is not sent back to read one", !events.some((e) => e.type === "status" && e.message.includes("has not read")) && events.filter((e) => e.type === "tool.start").length === 1);
+  }
+  {
     const { session: s } = session([final("Hi.")]);
     const events = await collect(s, "hello");
     check("a task that is not about the folder lists nothing", !events.some((e) => e.type === "tool.start"));
