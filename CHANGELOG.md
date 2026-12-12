@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.224 — 2026-12-12
+
+- List the folder before the first turn when asked what is in it
+
 ## v0.1.0-beta.223 — 2026-12-12
 
 - Send the model back once when it says it cannot reach files before trying a tool
