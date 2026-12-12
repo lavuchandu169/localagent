@@ -194,6 +194,21 @@ const ANY_TOOL_TEXT_FORM =
 /** A real 7B model needed a push for each further part of a long file. */
 export const MAX_ANNOUNCED_ACTION_NUDGES = 3;
 
+/**
+ * True when a reply says the model cannot reach the user's files, file system or
+ * folders. The agent has file tools, so before it has tried one this is wrong. Seen
+ * with a real 7B model: asked "what was in <folder>", it answered "I don't have
+ * access to your local file system" and never called list_directory.
+ */
+export function refusesFileAccess(content: string): boolean {
+  const head = content.trim().slice(0, 400);
+  return /\b(?:i\s+(?:do\s?n['’]?t|do\s+not|can\s?not|can['’]?t|am\s+(?:not\s+able|unable)\s+to)\s+(?:have\s+)?(?:direct\s+)?(?:access|browse|view|see|read|list)|i\s+(?:have|has)\s+no\s+access|no\s+access)\b[^.!?\n]{0,60}\b(?:file\s?system|director(?:y|ies)|folders?|files|machine|computer|drive|local)\b/i.test(head);
+}
+
+/** Sent once, when the model refused to look before it tried a tool. */
+export const NO_ACCESS_NUDGE =
+  "That is not right: you do have tools that read this machine's files. Call list_directory on the folder the user named (or read_file for a file), then answer from the result. If the tool says the path is outside the workspace, tell the user that, and that they can allow read-only access to that folder with the /folders command.";
+
 export const ANNOUNCED_ACTION_NUDGE = "You said what you would do next, but you did not do it. Do it now: call the tool. If you already have what you need, give your answer.";
 
 /**
@@ -513,6 +528,8 @@ export class AgentSession {
   private smallModelWarningShown = false;
   /** Pushes in this task after the model announced a step and stopped. */
   private announcedActionNudgesThisTask = 0;
+  /** How many times this task the model was sent back for saying it cannot reach files before it tried a tool. */
+  private noAccessNudgesThisTask = 0;
   /** True when the most recent run_command of this task failed. */
   private lastCommandFailedThisTask = false;
   /** Whether THIS task's first-turn plan has already been proposed — reset at the start of every run() call. Gates only turn 1; once a task's plan has been shown (and approved), later turns in that same task run normally. */
@@ -1440,6 +1457,7 @@ export class AgentSession {
     this.unreadFileNudgesThisTask = 0;
     this.lastCommandFailedThisTask = false;
     this.announcedActionNudgesThisTask = 0;
+    this.noAccessNudgesThisTask = 0;
     this.planProposedThisTask = false;
     this.stopRequested = false;
     this.delegationsThisTask = 0;
@@ -1932,6 +1950,18 @@ export class AgentSession {
       this.messages.push({ role: "assistant", content: turn.content });
       this.messages.push({ role: "user", content: ANNOUNCED_ACTION_NUDGE + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
       yield { type: "status", message: "The model said what it would do next but did not do it. Asking it to continue." };
+      this.turn++;
+      this.state = "THINKING";
+      return "next-turn";
+    }
+
+    // "I can't access your files" before any tool was tried: the model has file tools, so it
+    // is sent back once to use them. After a tool call the refusal may be true, so it is left.
+    if (this.noAccessNudgesThisTask < 1 && this.modelToolCallsThisTask === 0 && this.opts.hasWorkspace !== false && refusesFileAccess(turn.content)) {
+      this.noAccessNudgesThisTask++;
+      this.messages.push({ role: "assistant", content: turn.content });
+      this.messages.push({ role: "user", content: NO_ACCESS_NUDGE + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+      yield { type: "status", message: "The model said it cannot reach your files, but it has file tools and has not tried them. Asking it to look." };
       this.turn++;
       this.state = "THINKING";
       return "next-turn";

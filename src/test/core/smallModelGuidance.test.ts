@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { importCandidates, isTestFile } from "../../testImports.js";
-import { AgentSession, emptyReplyNudge, announcesActionWithoutDoingIt, endsWithUnrunToolCall, partialReadReminder, ANNOUNCED_ACTION_NUDGE } from "../../agent.js";
+import { AgentSession, emptyReplyNudge, announcesActionWithoutDoingIt, endsWithUnrunToolCall, partialReadReminder, ANNOUNCED_ACTION_NUDGE, refusesFileAccess } from "../../agent.js";
 import { defaultToolRegistry } from "../../toolRegistry.js";
 import { MockProvider } from "../../providers/mockProvider.js";
 import type { AgentEvent, ChatResponse } from "../../types.js";
@@ -71,6 +71,26 @@ console.log("\nannouncesActionWithoutDoingIt (endings seen with real models):");
   check("an answer, a question to the user, or an offer is not matched", !no.some(announcesActionWithoutDoingIt));
 }
 
+console.log("\nrefusesFileAccess (a real 7B model said this and never called a tool):");
+{
+  const yes = [
+    "I'm sorry, but I don't have access to your local file system or any specific directory on your machine.",
+    "I can't access your files directly.",
+    "I do not have access to the folder you named.",
+    "Sorry, I am unable to browse your computer.",
+    "I cannot read the files on your drive.",
+  ];
+  check("a refusal to reach the user's files is matched", yes.every(refusesFileAccess));
+  const no = [
+    "The folder holds app.py, README.md and a templates folder.",
+    "I don't have access to the internet, but the file says the limit is 4.",
+    "I can help with that. Which file do you mean?",
+    "You do not have access to this folder, so the tool refused. Add it with /folders.",
+    "",
+  ];
+  check("an answer, an offer or a different refusal is not matched", !no.some(refusesFileAccess));
+}
+
 console.log("\npartialReadReminder:");
 {
   const part = partialReadReminder("src/big.js", { truncated: true, output: { startLine: 1, endLine: 103, totalLines: 352 } });
@@ -119,6 +139,30 @@ try {
     const { session: s } = session([final("ok")]);
     const read = reads(await collect(s, "Explain src/math.js to me."));
     check("a task that names a source file reads only that file", JSON.stringify(read) === JSON.stringify(["src/math.js"]));
+  }
+
+  console.log("\nA refusal to look, before any tool was tried:");
+  {
+    const refusal = "I'm sorry, but I don't have access to your local file system or any specific directory on your machine.";
+    const list = { turn: { type: "tool_calls", toolCalls: [{ id: "c1", name: "list_directory", arguments: { path: "src" } }] } } as ChatResponse;
+    const { session: s } = session([final(refusal), list, final("src holds math.js, extra.js, more.js and third.js.")], { recoversTextToolCalls: true });
+    const events = await collect(s, "what is in the src folder?");
+    const nudges = s.getMessages().filter((m) => m.role === "user" && m.content.includes("you do have tools"));
+    check("the model is sent back once and told about /folders", nudges.length === 1 && nudges[0]!.content.includes("/folders"));
+    check("the model then lists the folder and answers from it", events.some((e) => e.type === "tool.start" && e.call.name === "list_directory") && (events.find((e) => e.type === "done") as any)?.success === true);
+    check("the person sees a status line, and the refusal is not the final answer", events.some((e) => e.type === "status" && e.message.includes("cannot reach your files")) && !events.some((e) => e.type === "text" && e.text.includes("don't have access")));
+  }
+  {
+    const refusal = "I don't have access to your local file system.";
+    const { session: s } = session([final(refusal), final(refusal)]);
+    const events = await collect(s, "what is in the src folder?");
+    check("a second refusal is shown, with one nudge only", s.getMessages().filter((m) => m.role === "user" && m.content.includes("you do have tools")).length === 1 && events.some((e) => e.type === "text" && e.text.includes("don't have access")));
+  }
+  {
+    const list = { turn: { type: "tool_calls", toolCalls: [{ id: "c1", name: "list_directory", arguments: { path: "src" } }] } } as ChatResponse;
+    const { session: s } = session([list, final("I don't have access to read the files in that folder, the tool refused.")]);
+    await collect(s, "what is in the src folder?");
+    check("a refusal after a tool was tried is not sent back", !s.getMessages().some((m) => m.role === "user" && m.content.includes("you do have tools")));
   }
 
   console.log("\nThe nudge after code with no edit_file call:");
