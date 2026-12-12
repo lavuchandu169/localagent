@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.226 — 2026-12-12
+
+- Count the app's folder listing as seen, so the answer is not sent to read one file
+
 ## v0.1.0-beta.225 — 2026-12-12
 
 - Close three permission gaps found by probing every tool in every mode
