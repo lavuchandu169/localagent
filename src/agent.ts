@@ -59,7 +59,7 @@ import { applyOldStringReplace, repairDoubleEscapedNewlines } from "./editResolu
 import { namedFiles, unfinishedFiles, unfinishedFilesNudge, unfinishedSteps, unfinishedStepsNudge } from "./taskSteps.js";
 import { withMemoryNotes } from "./memory.js";
 import { loadAgentRoles, roleListText, roleSystemPrompt } from "./agentRoles.js";
-import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, ungroundedWarning } from "./ungroundedPaths.js";
+import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, asksWhatIsInFolder, ungroundedWarning } from "./ungroundedPaths.js";
 
 export interface AgentSessionOptions {
   workspaceRoot: string;
@@ -1160,6 +1160,30 @@ export class AgentSession {
     }
   }
 
+  /**
+   * A question about what the open folder holds gets the folder listing before the model's first
+   * turn, like autoReadNamedFiles does for a named file. Small models answered such a question by
+   * asking the user for the path, or by saying they cannot see the files, without trying the tool.
+   */
+  private async *autoListFolder(task: string): AsyncGenerator<AgentEvent> {
+    if (this.opts.hasWorkspace === false || !asksWhatIsInFolder(task)) return;
+    const tool = this.opts.tools.get("list_directory");
+    if (!tool) return;
+    const call: ToolCall = { id: "auto_list_directory", name: "list_directory", arguments: { path: "." } };
+    const hookVerdict = await runBeforeHooks(this.hooks, call, this.opts.workspaceRoot, { signal: this.abortController?.signal });
+    if (hookVerdict.blocked) {
+      yield { type: "status", message: `Your hook blocked list_directory: ${hookVerdict.message}` };
+      return;
+    }
+    const result = await tool.execute(call.arguments, { workspaceRoot: this.opts.workspaceRoot, maxResultChars: this.resultBudgetChars(), log: () => {} });
+    if (!result.ok) return;
+    yield { type: "permission.request", call, decision: "ALLOW" };
+    yield { type: "tool.start", call };
+    yield { type: "tool.result", call, result };
+    this.messages.push({ role: "assistant", content: "", tool_calls: [call] });
+    this.messages.push({ role: "tool", tool_call_id: call.id, name: "list_directory", content: toolResultText(result, this.resultBudgetChars()) });
+  }
+
   /** Final-review finding I1: the old `.slice(0, 6000)` truncated the
    * JSON.stringify'd RESULT, which could cut mid-string and hand the
    * model invalid JSON while the yielded event still showed the whole
@@ -1488,6 +1512,7 @@ export class AgentSession {
       if (note) yield { type: "status", message: note };
     }
     yield* this.autoReadNamedFiles(task);
+    yield* this.autoListFolder(task);
     yield* this.autoLoadSkills(task);
     const maxTurns = this.opts.maxTurns ?? 25;
 
