@@ -101,6 +101,8 @@ try {
   {
     await fs.symlink(path.join(ws, ".env"), path.join(ws, "notes.txt"));
     const e = new PermissionEngine("AUTO_SAFE");
+    check("a quoted name of the link asks too", e.evaluate(call("run_command", { command: "cat 'notes.txt'" }), "EXECUTE", ws) === "ASK" && e.evaluate(call("run_command", { command: 'cat "notes.txt"' }), "EXECUTE", ws) === "ASK");
+    check("a quoted name of a link out of the workspace asks too", (await fs.symlink(outside, path.join(ws, "out-link")).then(() => true, () => false)) && e.evaluate(call("run_command", { command: "cat 'out-link/o.txt'" }), "EXECUTE", ws) === "ASK");
     check("cat of the link asks, cat of a plain file does not", e.evaluate(call("run_command", { command: "cat notes.txt" }), "EXECUTE", ws) === "ASK" && e.evaluate(call("run_command", { command: "cat doc.txt" }), "EXECUTE", ws) === "ALLOW");
   }
 

@@ -159,13 +159,8 @@ function isWithinSync(candidate: string, root: string): boolean {
 export function namesProtectedPath(cmd: string, workspaceRoot?: string): boolean {
   for (const token of cmd.trim().split(/\s+/).slice(1)) {
     if (token === "" || token.startsWith("-")) continue;
-    if (/[*?\[\]\\'"]/.test(token)) {
-      // A plain quoted name ('.env') is read as it is; anything the shell could rewrite asks.
-      const unquoted = token.replace(/^(['"])(.*)\1$/, "$2");
-      if (/[*?\[\]\\'"]/.test(unquoted)) return true;
-      if (isProtectedPath(unquoted) || isProtectedPath(`${unquoted}/`)) return true;
-      continue;
-    }
+    // The shell rewrites these words, and a quoted word would also skip the link check below: ask.
+    if (/[*?\[\]\\'"]/.test(token)) return true;
     // The bare folder names count too: ".git" and ".ssh" with no slash.
     if (isProtectedPath(token) || isProtectedPath(`${token}/`)) return true;
     if (workspaceRoot !== undefined && linkTargetIsProtected(workspaceRoot, token)) return true;
