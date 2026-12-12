@@ -10,6 +10,35 @@ interface Input {
   recursive?: boolean;
 }
 
+const MAX_ENTRIES_CHECKED = 50_000;
+
+/**
+ * The first protected file or folder (.env, a key, .git) inside a folder, as a path relative to the workspace, or
+ * "too many" when the folder holds too many entries to check. Links are not followed. A recursive delete would
+ * otherwise remove files that delete_file refuses to delete one by one.
+ */
+async function findProtectedInside(dir: string, workspaceAbs: string): Promise<string | null> {
+  let seen = 0;
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    let entries;
+    try {
+      entries = await fs.readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (++seen > MAX_ENTRIES_CHECKED) return "too many";
+      const abs = path.join(current, entry.name);
+      const rel = path.relative(workspaceAbs, abs).split(path.sep).join("/");
+      if (isProtectedPath(entry.isDirectory() ? `${rel}/` : rel)) return rel;
+      if (entry.isDirectory()) stack.push(abs);
+    }
+  }
+  return null;
+}
+
 export const deleteFileTool: Tool<Input, { path: string; deletedDirectory: boolean }> = {
   name: "delete_file",
   description:
@@ -61,6 +90,19 @@ export const deleteFileTool: Tool<Input, { path: string; deletedDirectory: boole
         output: null,
         error: `${input.path} is a directory — pass recursive: true to delete it and everything inside it, or name a specific file instead.`,
       };
+    }
+
+    if (isDirectory) {
+      if (resolvedRoot.ok && abs === resolvedRoot.abs) {
+        return { ok: false, output: null, error: "Refusing to delete the workspace folder itself. Delete the files or folders inside it that the task names." };
+      }
+      const inside = await findProtectedInside(abs, resolvedRoot.ok ? resolvedRoot.abs : abs);
+      if (inside === "too many") {
+        return { ok: false, output: null, error: `${input.path} holds too many files to check for protected ones (.env, keys, .git), so it was not deleted. Delete smaller folders.` };
+      }
+      if (inside !== null) {
+        return { ok: false, output: null, error: `Refusing to delete ${input.path}: it contains the protected path ${inside}, which delete_file never deletes.` };
+      }
     }
 
     try {
