@@ -3,6 +3,7 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import { importCandidates, isTestFile } from "../../testImports.js";
 import { AgentSession, emptyReplyNudge, announcesActionWithoutDoingIt, endsWithUnrunToolCall, partialReadReminder, ANNOUNCED_ACTION_NUDGE, refusesFileAccess } from "../../agent.js";
+import { asksWhatIsInFolder } from "../../ungroundedPaths.js";
 import { defaultToolRegistry } from "../../toolRegistry.js";
 import { MockProvider } from "../../providers/mockProvider.js";
 import type { AgentEvent, ChatResponse } from "../../types.js";
@@ -91,6 +92,14 @@ console.log("\nrefusesFileAccess (a real 7B model said this and never called a t
   check("an answer, an offer or a different refusal is not matched", !no.some(refusesFileAccess));
 }
 
+console.log("\nasksWhatIsInFolder:");
+{
+  const yes = ["ok what's in my project folder", "can see what's in my workspace p/s", "what is in this directory?", "list the files in the project", "show me the project structure", "what files are here", "tell me what's inside the folder"];
+  check("questions about what the open folder holds are matched", yes.every(asksWhatIsInFolder));
+  const no = ["can see what's in my app.py", "fix the bug in src/math.js", "hello", "what is in the retry function of this codebase and why does it fail on the third attempt when the server is slow".repeat(3), "explain how the project folder is used by the build", "add a folder picker to the settings page"];
+  check("a question about one file, a task or a long request is not matched", !no.some(asksWhatIsInFolder));
+}
+
 console.log("\npartialReadReminder:");
 {
   const part = partialReadReminder("src/big.js", { truncated: true, output: { startLine: 1, endLine: 103, totalLines: 352 } });
@@ -139,6 +148,27 @@ try {
     const { session: s } = session([final("ok")]);
     const read = reads(await collect(s, "Explain src/math.js to me."));
     check("a task that names a source file reads only that file", JSON.stringify(read) === JSON.stringify(["src/math.js"]));
+  }
+
+  console.log("\nA question about what the open folder holds:");
+  {
+    const { session: s } = session([final("The folder has src and test.")]);
+    const events = await collect(s, "ok what's in my project folder");
+    const first = events.findIndex((e) => e.type === "tool.start" && e.call.name === "list_directory");
+    const tool = s.getMessages().find((m) => m.role === "tool" && m.name === "list_directory");
+    check("the folder is listed before the model's first turn", first >= 0 && !!tool && tool.content.includes("src/math.js") && tool.content.includes("package.json"));
+    check("the answer comes from that one listing", events.filter((e) => e.type === "tool.start").length === 1);
+  }
+  {
+    const { session: s } = session([final("Hi.")]);
+    const events = await collect(s, "hello");
+    check("a task that is not about the folder lists nothing", !events.some((e) => e.type === "tool.start"));
+  }
+  {
+    const provider = new MockProvider([final("ok")]);
+    const s = new AgentSession({ workspaceRoot: root, model: "mock", provider, tools: defaultToolRegistry(), permissionMode: "AUTO_SAFE", hasWorkspace: false, onApprovalNeeded: async () => ({ approved: true }) });
+    const events = await collect(s, "what's in my project folder");
+    check("with no folder open nothing is listed", !events.some((e) => e.type === "tool.start"));
   }
 
   console.log("\nA refusal to look, before any tool was tried:");

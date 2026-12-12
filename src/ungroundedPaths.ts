@@ -17,6 +17,21 @@ export function asksAboutThisProject(task: string): boolean {
   return /\b(this|the|my|our)\s+(project|repo|repository|codebase|code\s?base|workspace|app|folder)\b/i.test(task);
 }
 
+/**
+ * True for a question about what the open folder holds ("what's in my project folder",
+ * "list the files here"). The answer is a folder listing, so the app can run it before the
+ * model's first turn. Seen with a real 3B model: it asked the user for the folder path
+ * instead of calling list_directory, and a 7B model said it had no access to the files.
+ */
+export function asksWhatIsInFolder(task: string): boolean {
+  const t = task.trim();
+  if (t.length > 200) return false; // a long task is about something else
+  const place = "(?:project|workspace|folder|director(?:y|ies)|repo|repository|codebase|code\\s?base)";
+  const inPlace = new RegExp(`\\b(?:what(?:['’]s|\\s+is|\\s+are)?|which|show|list|see|tell\\s+me|view)\\b[^.?!]{0,40}\\b(?:in|inside|of|within)\\s+(?:my|the|this|our|your)?\\s*${place}\\b`, "i");
+  const listFiles = new RegExp(`\\b(?:list|show|see)\\b[^.?!]{0,20}\\b(?:files|folders)\\b|\\bwhat\\s+files\\b|\\b(?:project|folder|workspace|directory)\\s+(?:structure|contents|layout)\\b`, "i");
+  return inPlace.test(t) || listFiles.test(t);
+}
+
 /** The file paths a reply names (a folder, a file name and an extension), each once, in order. With `bareNames`, file names with no folder are included too. */
 export function pathsNamedIn(text: string, options: { bareNames?: boolean } = {}): string[] {
   const found: string[] = [];
