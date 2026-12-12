@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.223 — 2026-12-12
+
+- Send the model back once when it says it cannot reach files before trying a tool
+
 ## v0.1.0-beta.222 — 2026-12-10
 
 - Fix /folders for a folder behind a link; check PDF attach and /folders in the real window
