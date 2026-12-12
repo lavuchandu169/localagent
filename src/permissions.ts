@@ -151,9 +151,39 @@ function isWithinSync(candidate: string, root: string): boolean {
   return isWithin(candidate, root);
 }
 
-/** True when an argument of the command is a file the file tools refuse to read: .env, a key, .ssh, .git. */
-export function namesProtectedPath(cmd: string): boolean {
-  return cmd.trim().split(/\s+/).slice(1).some((token) => isProtectedPath(token.replace(/^['"]|['"]$/g, "")));
+/**
+ * True when an argument of the command may be a file the file tools refuse to read: .env, a key, .ssh, .git.
+ * The shell can build a name that the text does not show, so these also count: a wildcard (.e*), a quote or a
+ * backslash inside the word (.e""nv), and a link inside the workspace that points at a protected file.
+ */
+export function namesProtectedPath(cmd: string, workspaceRoot?: string): boolean {
+  for (const token of cmd.trim().split(/\s+/).slice(1)) {
+    if (token === "" || token.startsWith("-")) continue;
+    if (/[*?\[\]\\'"]/.test(token)) {
+      // A plain quoted name ('.env') is read as it is; anything the shell could rewrite asks.
+      const unquoted = token.replace(/^(['"])(.*)\1$/, "$2");
+      if (/[*?\[\]\\'"]/.test(unquoted)) return true;
+      if (isProtectedPath(unquoted) || isProtectedPath(`${unquoted}/`)) return true;
+      continue;
+    }
+    // The bare folder names count too: ".git" and ".ssh" with no slash.
+    if (isProtectedPath(token) || isProtectedPath(`${token}/`)) return true;
+    if (workspaceRoot !== undefined && linkTargetIsProtected(workspaceRoot, token)) return true;
+  }
+  return false;
+}
+
+/** True when the word is a link, or sits under one, inside the workspace, and the real file is protected. */
+function linkTargetIsProtected(workspaceRoot: string, token: string): boolean {
+  try {
+    const root = fs.realpathSync(path.resolve(workspaceRoot));
+    const real = fs.realpathSync(path.resolve(workspaceRoot, token));
+    if (!isWithin(real, root)) return false; // an escape is handled by hasEscapingArguments
+    const rel = path.relative(root, real).split(path.sep).join("/");
+    return isProtectedPath(rel) || isProtectedPath(`${rel}/`);
+  } catch {
+    return false; // nothing there to read
+  }
 }
 
 export function hasEscapingArguments(cmd: string, workspaceRoot?: string): boolean {
@@ -199,7 +229,7 @@ export class PermissionEngine {
       // (hasShellMetacharacters) AND no escaping argument (hasEscapingArguments).
       // read_file, grep and the other file tools refuse .env files, keys and .git, so a "safe" cat
       // of one must not run without a question either (it printed a database password).
-      if (risk === "SAFE_READ") return hasShellMetacharacters(command) || hasEscapingArguments(command, workspaceRoot) || namesProtectedPath(command) ? "ASK" : "ALLOW";
+      if (risk === "SAFE_READ") return hasShellMetacharacters(command) || hasEscapingArguments(command, workspaceRoot) || namesProtectedPath(command, workspaceRoot) ? "ASK" : "ALLOW";
       // AUTO_SAFE's own promise ("safe-command auto-approval", modeLabels.ts)
       // extends auto-allow to PROJECT_SCRIPT — but NOT via the same
       // metacharacter/escaping-argument checks SAFE_READ uses: a
@@ -234,7 +264,8 @@ export class PermissionEngine {
       if (workspaceRoot !== undefined && workspaceRoot === os.homedir()) return "ASK";
       // Deleting a whole folder is far bigger than one edit, and cannot be undone outside a git
       // checkpoint, so it asks in every mode.
-      if (call.name === "delete_file" && call.arguments.recursive === true) return "ASK";
+      // Any truthy value asks, because delete_file itself treats any truthy value as recursive.
+      if (call.name === "delete_file" && call.arguments.recursive) return "ASK";
       if (this.mode === "ACCEPT_EDITS" || this.mode === "AUTO_SAFE") return "ALLOW";
       return "ASK"; // DEFAULT mode asks before writes.
     }

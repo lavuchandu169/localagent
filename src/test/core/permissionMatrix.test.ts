@@ -29,6 +29,12 @@ console.log("A safe-looking command that names a protected file asks, in every m
     check(`${mode}: a quoted name asks`, decide('cat ".env"') === "ASK" && decide("cat '.env'") === "ASK");
     check(`${mode}: an ordinary file still runs`, decide("cat package.json") === "ALLOW" && decide("ls") === "ALLOW" && decide("git status") === "ALLOW");
   }
+  const e = new PermissionEngine("AUTO_SAFE");
+  const asks = (command: string) => e.evaluate(call("run_command", { command }), "EXECUTE", os.tmpdir()) === "ASK";
+  check("a wildcard that can expand to .env asks", asks("cat .e*") && asks("cat .en?") && asks("cat .en[v]") && asks("cat .e[n]v"));
+  check("a quote or backslash inside the word asks", asks('cat .e""nv') && asks("cat .e''nv") && asks("cat .\\env"));
+  check("the bare .git and .ssh folders ask", asks("ls .git") && asks("ls .ssh") && asks("ls .aws"));
+  check("a name that only starts like a protected one does not", !asks("cat .gitignore") && !asks("cat .envrc.md") && !asks("ls src"));
   check("a file whose name only contains 'env' is not protected", !namesProtectedPath("cat environment.md") && !namesProtectedPath("cat src/envelope.ts"));
 }
 
@@ -42,6 +48,7 @@ console.log("\nDeleting a whole folder asks in every mode that can write:");
     else check(`${mode}: a recursive delete asks`, recursive === "ASK");
     if (mode === "ACCEPT_EDITS" || mode === "AUTO_SAFE") check(`${mode}: deleting one file is still automatic`, single === "ALLOW");
   }
+  check("a string 'true' asks too, because delete_file treats it as recursive", new PermissionEngine("AUTO_SAFE").evaluate(call("delete_file", { path: "src", recursive: "true" }), "WRITE", os.tmpdir()) === "ASK");
   check("recursive: false does not ask more than a plain delete", new PermissionEngine("AUTO_SAFE").evaluate(call("delete_file", { path: "a.txt", recursive: false }), "WRITE", os.tmpdir()) === "ALLOW");
 }
 
@@ -88,6 +95,13 @@ try {
     check("a link out of the workspace is refused and the outside file stays", !viaLink.ok && (await fs.stat(path.join(outside, "o.txt")).then(() => true, () => false)));
     const plain = await run("delete_file", { path: "plain", recursive: true });
     check("an ordinary folder is deleted, and the link's target is not followed", plain.ok && !(await fs.stat(path.join(ws, "plain")).then(() => true, () => false)) && (await fs.stat(path.join(outside, "o.txt")).then(() => true, () => false)));
+  }
+
+  console.log("\nA link inside the workspace that points at a protected file:");
+  {
+    await fs.symlink(path.join(ws, ".env"), path.join(ws, "notes.txt"));
+    const e = new PermissionEngine("AUTO_SAFE");
+    check("cat of the link asks, cat of a plain file does not", e.evaluate(call("run_command", { command: "cat notes.txt" }), "EXECUTE", ws) === "ASK" && e.evaluate(call("run_command", { command: "cat doc.txt" }), "EXECUTE", ws) === "ALLOW");
   }
 
   console.log("\nWith no folder open, no tool reads files (the workspace is then the home folder):");
