@@ -4,6 +4,7 @@ import path from "node:path";
 import { isWithin } from "./workspacePath.js";
 import type { PermissionMode, PermissionDecision, ToolCall, PermissionLevel } from "./types.js";
 import { KNOWN_VERIFY_COMMANDS } from "./verifyCommand.js";
+import { isProtectedPath } from "./protected.js";
 
 // Deterministic command risk classification (Section 16).
 // The LLM's judgment is never trusted alone for safety-relevant decisions.
@@ -150,6 +151,11 @@ function isWithinSync(candidate: string, root: string): boolean {
   return isWithin(candidate, root);
 }
 
+/** True when an argument of the command is a file the file tools refuse to read: .env, a key, .ssh, .git. */
+export function namesProtectedPath(cmd: string): boolean {
+  return cmd.trim().split(/\s+/).slice(1).some((token) => isProtectedPath(token.replace(/^['"]|['"]$/g, "")));
+}
+
 export function hasEscapingArguments(cmd: string, workspaceRoot?: string): boolean {
   if (ESCAPING_ARGUMENT_PATTERNS.some((r) => r.test(cmd))) return true;
   if (workspaceRoot !== undefined && hasFilesystemEscapingArgument(cmd, workspaceRoot)) return true;
@@ -191,7 +197,9 @@ export class PermissionEngine {
       // everything after it, NOR about what the command's own arguments
       // point at — only auto-allow a command with no shell metacharacters
       // (hasShellMetacharacters) AND no escaping argument (hasEscapingArguments).
-      if (risk === "SAFE_READ") return hasShellMetacharacters(command) || hasEscapingArguments(command, workspaceRoot) ? "ASK" : "ALLOW";
+      // read_file, grep and the other file tools refuse .env files, keys and .git, so a "safe" cat
+      // of one must not run without a question either (it printed a database password).
+      if (risk === "SAFE_READ") return hasShellMetacharacters(command) || hasEscapingArguments(command, workspaceRoot) || namesProtectedPath(command) ? "ASK" : "ALLOW";
       // AUTO_SAFE's own promise ("safe-command auto-approval", modeLabels.ts)
       // extends auto-allow to PROJECT_SCRIPT — but NOT via the same
       // metacharacter/escaping-argument checks SAFE_READ uses: a
@@ -224,6 +232,9 @@ export class PermissionEngine {
       // folder" was never actually chosen, so always ask here regardless
       // of mode — DEFAULT already asked before writes either way.
       if (workspaceRoot !== undefined && workspaceRoot === os.homedir()) return "ASK";
+      // Deleting a whole folder is far bigger than one edit, and cannot be undone outside a git
+      // checkpoint, so it asks in every mode.
+      if (call.name === "delete_file" && call.arguments.recursive === true) return "ASK";
       if (this.mode === "ACCEPT_EDITS" || this.mode === "AUTO_SAFE") return "ALLOW";
       return "ASK"; // DEFAULT mode asks before writes.
     }

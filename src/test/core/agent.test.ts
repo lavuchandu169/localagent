@@ -3044,14 +3044,11 @@ console.log("\nNo workspace selected — chat-only guard (real bug report: a pla
   }
 
   {
-    // READ tools must keep working with no workspace selected — the
-    // guard is about preventing writes/execution into an unchosen
-    // location, not about disabling the agent entirely. The real app's
-    // own demo footage relies on a plain list_directory answering fine
-    // with no folder chosen.
+    // With no folder chosen the workspace is the person's home folder. The tools that read files
+    // are refused there, so the model cannot read, list or search the whole home folder unasked.
     const script: ChatResponse[] = [
       { turn: { type: "tool_calls", toolCalls: [{ id: "l1", name: "list_directory", arguments: {} }] } },
-      { turn: { type: "final", content: "Here's what's there." } },
+      { turn: { type: "final", content: "I could not look." } },
     ];
     const session = new AgentSession({
       workspaceRoot: tmpDir,
@@ -3063,7 +3060,9 @@ console.log("\nNo workspace selected — chat-only guard (real bug report: a pla
     });
     const events: AgentEvent[] = [];
     for await (const event of session.run("what's in my directory")) events.push(event);
-    check("a READ tool (list_directory) still runs normally with no workspace selected", events.some((e) => e.type === "tool.result" && e.call.name === "list_directory" && e.result.ok));
+    check("a file-reading tool (list_directory) is refused with no workspace selected", !events.some((e) => e.type === "tool.start" && e.call.name === "list_directory") && events.some((e) => e.type === "permission.request" && e.call.name === "list_directory" && e.decision === "DENY"));
+    const refusal = session.getMessages().find((m) => m.role === "tool" && m.name === "list_directory");
+    check("the model is told to choose a folder", !!refusal && refusal.content.includes("No folder is open") && refusal.content.includes("Choose a folder"));
   }
 
   {
