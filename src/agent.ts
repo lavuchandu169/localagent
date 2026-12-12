@@ -237,6 +237,9 @@ export function endsWithUnrunToolCall(content: string, toolNames: string[]): boo
   return toolNames.some((name) => new RegExp(`"name"\\s*:\\s*"${name.replace(/[^\w]/g, "")}"`).test(tail));
 }
 
+/** The tools that read the workspace's files. With no folder open they are refused. */
+const FILE_READ_TOOLS = new Set(["read_file", "list_directory", "find_files", "grep", "search_code"]);
+
 /** Stands in for an answer that was sent back, so the model does not copy it. */
 const UNGROUNDED_ANSWER_PLACEHOLDER = "(I answered from memory, without reading the project files.)";
 
@@ -1101,7 +1104,7 @@ export class AgentSession {
    */
   private async *autoReadNamedFiles(task: string): AsyncGenerator<AgentEvent> {
     const tool = this.opts.tools.get("read_file");
-    if (!tool) return;
+    if (!tool || this.opts.hasWorkspace === false) return; // with no folder open the workspace is the home folder: nothing is read for the person
 
     // The files to read: each file the task names and, after a test
     // file, the local files that the test imports (see testImports.ts).
@@ -1785,7 +1788,10 @@ export class AgentSession {
     // real project root and the demo UI already relies on them
     // (e.g. list_directory) answering fine with no workspace selected.
     // "remember" writes only the person's own memory folder, not the workspace, so it works in a chat-only session too. It still asks first.
-    if (tool.permission !== "READ" && call.name !== "remember" && this.opts.hasWorkspace === false) {
+    // The tools that read files are refused too: with no folder chosen the workspace is the
+    // person's home folder, and the model could read, list and search all of it with no question asked.
+    const readsFiles = FILE_READ_TOOLS.has(call.name);
+    if (((tool.permission !== "READ" && call.name !== "remember") || readsFiles) && this.opts.hasWorkspace === false) {
       this.noFolderRefusedThisTask = true;
       yield { type: "permission.request", call, decision: "DENY" };
       this.messages.push({
@@ -1794,7 +1800,9 @@ export class AgentSession {
         name: call.name,
         content: JSON.stringify({
           ok: false,
-          error: "No workspace is open — choose a folder (top of the composer) before I can edit files or run commands.",
+          error: readsFiles
+            ? "No folder is open, so I cannot look at your files. Choose a folder (top of the composer) first."
+            : "No workspace is open — choose a folder (top of the composer) before I can edit files or run commands.",
         }),
       });
       return;
