@@ -3,6 +3,7 @@ import path from "node:path";
 import { initCommand } from "./initCommand.js";
 import { reviewTask } from "./reviewCommand.js";
 import { commitTask } from "./commitCommand.js";
+import { worktreeCommand } from "./worktreeCommand.js";
 import { looksLikeFilePath, parseRangeMention } from "./mentions.js";
 import { importSkillCommand } from "./skillImport.js";
 import { foldersCommand } from "./extraFolders.js";
@@ -27,6 +28,7 @@ const BUILTIN_COMMANDS: { name: string; description: string; overridable?: boole
   { name: "help", description: "List the available commands" },
   { name: "edit", description: "Change part of a file: /edit src/app.ts:10-30 make this async. Lines are optional" },
   { name: "import-skill", description: "Bring in a skill from another agent (such as an OpenClaw skill folder): /import-skill ~/.openclaw/skills/weather" },
+  { name: "worktree", description: "Make a second working folder on its own branch, for a parallel task in another tab: /worktree <name>, or /worktree to list them" },
   { name: "folders", description: "Let the agent read folders outside the workspace (read only): /folders add /path, /folders remove /path" },
   { name: "init", description: "Write a first AGENTS.md for this project (README summary, commands, code map). Never overwrites an existing one" },
   { name: "commit", description: "Write a commit message for the uncommitted changes and commit them (you approve the commands): /commit, or /commit with a hint. Your own commit.md command replaces it", overridable: true },
@@ -174,6 +176,7 @@ export async function resolveSlashCommand(text: string, commandsDir: string | un
   if (parsed.name === "compact") return { kind: "compact" };
   if (parsed.name === "import-skill") return { kind: "message", text: await importSkillCommand(parsed.args, workspaceRoot) };
   if (parsed.name === "init") return { kind: "message", text: await initCommand(workspaceRoot) };
+  if (parsed.name === "worktree") return { kind: "message", text: await worktreeCommand(parsed.args, workspaceRoot) };
   if (parsed.name === "folders") return { kind: "message", text: await foldersCommand(parsed.args, workspaceRoot, extraFoldersFile) };
   if (parsed.name === "edit") {
     const parts = editCommandParts(parsed.args);
