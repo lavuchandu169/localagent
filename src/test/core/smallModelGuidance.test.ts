@@ -177,6 +177,25 @@ try {
     check("the model has the README text", s.getMessages().some((m) => m.role === "tool" && m.content.includes("Tiny Calculator")));
     check("the folder is still listed first", events.find((e) => e.type === "tool.start")?.type === "tool.start" && (events.find((e) => e.type === "tool.start") as any).call.name === "list_directory");
     check("a protected file is never read", !read.includes(".env") && !s.getMessages().some((m) => m.content.includes("do-not-read")));
+    check("the app adds a map of the code, as a note and not as a tool", s.getMessages().some((m) => m.role === "user" && m.content.startsWith("[Note from the app") && m.content.includes("src/math.js: sum")));
+  }
+  {
+    const withHook = (tool: string) => {
+      const provider = new MockProvider([final("It is a calculator.")]);
+      return new AgentSession({ workspaceRoot: root, model: "mock", provider, tools: defaultToolRegistry(), permissionMode: "AUTO_SAFE", getHooks: async () => [{ event: "before_tool", tool, command: "true" }], onApprovalNeeded: async () => ({ approved: true }) });
+    };
+    const guarded = withHook("read_file");
+    await collect(guarded, "tell me about my project");
+    check("with a hook that guards reads, no map is built (a hook runs once per call)", !guarded.getMessages().some((m) => m.content.includes("Map of the project")));
+    check("the README is still read, through that hook", guarded.getMessages().some((m) => m.role === "tool" && m.content.includes("Tiny Calculator")));
+    const other = withHook("edit_file");
+    await collect(other, "tell me about my project");
+    check("a hook for another tool does not stop the map", other.getMessages().some((m) => m.content.includes("Map of the project")));
+  }
+  {
+    const { session: s } = session([final("The folder has src and test.")]);
+    await collect(s, "ok what's in my project folder");
+    check("a plain folder question adds no map", !s.getMessages().some((m) => m.content.includes("Map of the project")));
   }
   {
     const { session: s } = session([final("The folder has src and test.")]);
