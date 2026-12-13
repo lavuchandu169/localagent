@@ -150,6 +150,20 @@ jobs:
           set_if_present APPLE_TEAM_ID "${{ secrets.APPLE_TEAM_ID }}"
           set_if_present APPLE_ID "${{ secrets.APPLE_ID }}"
           set_if_present APPLE_APP_SPECIFIC_PASSWORD "${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}"
+      - name: Require every Mac signing secret
+        shell: bash
+        # electron-builder skips signing without an error when a secret is
+        # missing, and it would publish an unsigned build that existing
+        # users then try to update to. Stop before any build or upload.
+        run: |
+          missing=0
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing Mac signing secret: $name"
+              missing=1
+            fi
+          done
+          exit $missing
       - run: npm run package:mac -- --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -161,6 +175,20 @@ jobs:
           # fails with HTTP 422), discovered live. See
           # generate-embedded-credentials.mjs's matching comment.
           GH_OAUTH_CLIENT_ID_EMBED: ${{ secrets.GH_OAUTH_CLIENT_ID_EMBED }}
+      - name: Verify the Mac build is signed and notarized
+        shell: bash
+        # Runs after the build. A failure here marks the release job red, so
+        # an unsigned or un-notarized Mac build is never missed.
+        run: |
+          app=$(find dist -maxdepth 3 -name "*.app" -type d | head -1)
+          if [ -z "$app" ]; then echo "::error::No .app found in dist"; exit 1; fi
+          echo "Checking $app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          details=$(codesign -dv --verbose=4 "$app" 2>&1)
+          echo "$details" | grep -q "Authority=Developer ID Application" || { echo "::error::Not signed with a Developer ID Application certificate"; exit 1; }
+          echo "$details" | grep -q "TeamIdentifier=${APPLE_TEAM_ID}" || { echo "::error::Team ID does not match APPLE_TEAM_ID"; exit 1; }
+          spctl -a -vv "$app"
+          xcrun stapler validate "$app"
 
   build-win:
     needs: create-release
