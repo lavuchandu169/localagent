@@ -37,9 +37,9 @@ try {
 
   await fs.writeFile(path.join(root, "app.py"), "print(2)\n");
   await fs.writeFile(path.join(root, ".env"), "TOKEN=sk-live-0123456789abcdefghijklmnop\n");
-  await fs.writeFile(path.join(root, "new file.txt"), "x\n");
+  await fs.writeFile(path.join(root, "new-file.txt"), "x\n");
   const r = await commitTask(root, "mention the fix");
-  check("the task holds the diff, the file list, the push ban and the hint", r.ok && r.task.includes("print(2)") && r.task.includes("git add -- 'app.py' 'new file.txt'") && r.task.includes("Do not run git push") && r.task.includes("mention the fix"));
+  check("the task holds the diff, the file list, the push ban and the hint", r.ok && r.task.includes("print(2)") && r.task.includes("git add -- 'app.py' 'new-file.txt'") && r.task.includes("Do not run git push") && r.task.includes("mention the fix"));
   check("protected files and secrets are never listed or sent", r.ok && !r.task.includes(".env") && !r.task.includes("sk-live"));
   check("the request is last", r.ok && r.task.trimEnd().split("\n").pop()!.startsWith("Add only those files"));
 
@@ -68,11 +68,14 @@ try {
   const refused = await commitTask(hostile);
   check("a repository config that can run a program is refused", !refused.ok && refused.message.includes("/commit"));
 
-  const nl = await make();
-  git(nl, "init", "-q");
-  await fs.writeFile(path.join(nl, "bad\nname.txt"), "x\n");
-  const nlr = await commitTask(nl);
-  check("a file name with a line break is refused", !nlr.ok && nlr.message.includes("unusual name"));
+  // Windows cannot create a file name with a line break.
+  if (process.platform !== "win32") {
+    const nl = await make();
+    git(nl, "init", "-q");
+    await fs.writeFile(path.join(nl, "bad\nname.txt"), "x\n");
+    const nlr = await commitTask(nl);
+    check("a file name with a line break is refused", !nlr.ok && nlr.message.includes("unusual name"));
+  }
 
   const odd = await make();
   git(odd, "init", "-q");
