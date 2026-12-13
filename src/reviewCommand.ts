@@ -18,30 +18,43 @@ const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "d
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 async function git(root: string, args: string[], flags: string[] = []): Promise<string> {
-  const { stdout } = await run("git", [...GIT_SAFE, ...flags, ...args], { cwd: root, timeout: 15_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } });
+  const { stdout } = await run("git", [...GIT_SAFE, ...flags, ...args], { cwd: root, timeout: 15_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" } });
   return stdout;
 }
 
 /**
- * True when a filter is defined in the repository's own config (the local or worktree scope). A
- * working-tree diff runs a file's "clean" filter when .gitattributes names one, and a folder that
- * came with a hostile .git/config can name any program. Replacing filters by name is not safe (a
- * name can hold odd characters, and a submodule has a config of its own), so the app does not try:
- * if the repository defines any filter, /review does not run git there. Filters the person set in
- * their own global or system git config (git-lfs usually) are theirs and do not count. Fails closed:
- * a git that cannot answer is treated as "yes".
+ * The repository's own git config (local and worktree scope) may hold only settings
+ * that cannot start a program or reach a server: a working-tree diff can run a clean filter, and in a
+ * partial clone it can fetch from a "promisor" remote, which can name a command. Blocking dangerous
+ * settings one by one left gaps each time, so this is a default-deny list: any other key refuses the
+ * run. The person's own global and system config (git-lfs filters, a credential helper) is theirs and
+ * is not checked. Fails closed: a git that cannot answer counts as unsafe.
  */
-async function repoDefinesFilters(root: string): Promise<boolean> {
+const HARMLESS_REPO_KEYS = [
+  /^core\.(repositoryformatversion|bare|filemode|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|safecrlf|eol)$/i,
+  /^remote\..+\.(url|fetch|pushurl)$/i,
+  /^branch\..+\.(remote|merge|rebase|description)$/i,
+  /^user\.(name|email)$/i,
+  /^submodule\..+\.(url|active)$/i,
+];
+
+/** The first key in the repository's own config that is not on the harmless list, or null when all are. */
+async function unsafeRepoConfigKey(root: string): Promise<string | null> {
+  let out: string;
   try {
-    const out = await git(root, ["config", "--show-scope", "-z", "--get-regexp", "^filter\\."]);
-    // With -z the output is "scope NUL key LF value NUL" repeated, so the scopes sit at the even positions.
-    const parts = out.split("\0");
-    for (let i = 0; i + 1 < parts.length; i += 2) if (["local", "worktree", "command"].includes(parts[i]!)) return true;
-    return false;
-  } catch (err) {
-    // Exit code 1 means "no such key": there are no filters.
-    return (err as { code?: number }).code !== 1;
+    out = await git(root, ["config", "--show-scope", "-z", "--list"]);
+  } catch {
+    return "(the config could not be read)";
   }
+  // With -z the output is "scope NUL key LF value NUL" repeated, so the scopes sit at the even positions.
+  const parts = out.split("\0");
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    // "command" scope is only the -c flags this app sets itself, so it is skipped.
+    if (!["local", "worktree"].includes(parts[i]!)) continue;
+    const key = parts[i + 1]!.split("\n", 1)[0]!;
+    if (!HARMLESS_REPO_KEYS.some((re) => re.test(key))) return key.slice(0, 80);
+  }
+  return null;
 }
 
 export type ReviewResult = { ok: true; task: string } | { ok: false; message: string };
@@ -56,8 +69,9 @@ export async function reviewTask(workspaceRoot: string | null, focus = ""): Prom
     return { ok: false, message: "This folder is not a git project, so there are no changes to review. Run git init and commit once, then make a change." };
   }
   try {
-    if (await repoDefinesFilters(workspaceRoot)) {
-      return { ok: false, message: "This repository's own git config defines filters (git-lfs or similar). A filter can run a program, so /review does not run git here. Review the changes with git diff yourself, or remove the filter from .git/config." };
+    const unsafe = await unsafeRepoConfigKey(workspaceRoot);
+    if (unsafe) {
+      return { ok: false, message: `This repository's own git config has a setting that can run a program or contact a server (${unsafe}), so /review does not run git here. Review the changes with git diff yourself, or remove that setting from .git/config.` };
     }
     let flags = ["-c", "core.attributesFile="];
     // Git 2.40 or later can also ignore the working tree's .gitattributes entirely. An older git still has the refusal above for any repository that defines a filter.

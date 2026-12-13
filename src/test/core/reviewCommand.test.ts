@@ -104,7 +104,7 @@ try {
   await fs.writeFile(path.join(filtered, "b.txt"), "two\n");
   const filteredResult = await reviewTask(filtered).catch(() => ({ ok: false as const, message: "threw" }));
   check("a filter named in the repo config is not run", !(await fs.stat(marker2).then(() => true, () => false)));
-  check("a repo that defines a filter is refused, with the reason", !filteredResult.ok && filteredResult.message.includes("defines filters"));
+  check("a repo that defines a filter is refused, with the reason", !filteredResult.ok && filteredResult.message.includes("can run a program") && filteredResult.message.includes("filter.x"));
   // A filter name with odd characters must not slip past a name-based check.
   const odd = await make();
   git(odd, "init", "-q");
@@ -132,6 +132,33 @@ try {
     await fs.writeFile(path.join(magic, ".env"), "TOKEN=sk-live-0123456789abcdefghijklmnop\n");
     const magicResult = await reviewTask(magic).catch(() => ({ ok: false as const, message: "threw" }));
     check("a file named * does not pull a protected file's diff in", magicResult.ok && magicResult.task.includes("+star two") && !magicResult.task.includes("TOKEN") && !magicResult.task.includes("sk-live"));
+  }
+
+  // Default-deny: other settings that can run a program or reach a server are refused too.
+  for (const [key, value] of [["extensions.partialClone", "origin"], ["remote.origin.promisor", "true"], ["remote.origin.uploadpack", "/bin/true"], ["core.sshCommand", "/bin/true"], ["credential.helper", "!true"], ["include.path", "../evil.cfg"], ["core.fsmonitor", "/bin/true"]] as const) {
+    const bad = await make();
+    git(bad, "init", "-q");
+    await fs.writeFile(path.join(bad, "d.txt"), "one\n");
+    git(bad, "add", "-A");
+    git(bad, "commit", "-q", "-m", "x");
+    git(bad, "config", key, value);
+    await fs.writeFile(path.join(bad, "d.txt"), "two\n");
+    const badResult = await reviewTask(bad).catch(() => ({ ok: false as const, message: "threw" }));
+    check(`a repo whose config sets ${key} is refused`, !badResult.ok && badResult.message.includes("can run a program"));
+  }
+  {
+    const fine = await make();
+    git(fine, "init", "-q");
+    await fs.writeFile(path.join(fine, "e.txt"), "one\n");
+    git(fine, "add", "-A");
+    git(fine, "commit", "-q", "-m", "x");
+    git(fine, "remote", "add", "origin", "https://example.com/a/b.git");
+    git(fine, "config", "user.name", "Someone");
+    git(fine, "config", "user.email", "someone@example.com");
+    git(fine, "config", "branch.main.remote", "origin");
+    await fs.writeFile(path.join(fine, "e.txt"), "two\n");
+    const fineResult = await reviewTask(fine);
+    check("an ordinary repo (remote, user, branch settings) still works", fineResult.ok && fineResult.task.includes("+two"));
   }
 
   // A submodule has a config of its own: the diff must not descend into it.
