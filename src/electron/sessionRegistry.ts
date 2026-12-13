@@ -1,5 +1,6 @@
 import { loadHooks } from "../hooks.js";
 import { resolveSlashCommand } from "../slashCommands.js";
+import { commitCommands, fallbackCommitMessage, sanitizeCommitMessage } from "../commitCommand.js";
 import { formatMemoryForPrompt, loadMemory } from "../memory.js";
 import { listExtraFolders } from "../extraFolders.js";
 import { addAllowedCommand, clearAllowedCommands, listAllowedCommands } from "../commandRules.js";
@@ -798,6 +799,36 @@ async function* runReadOnly(session: AgentSession, task: string, attachments?: {
   }
 }
 
+/**
+ * /commit: the model only writes the message, in one plain request with no tools (any model can answer that; a small one
+ * in the full agent loop answers a diff with an edit or a refusal). The app cleans the message and runs git add and git commit
+ * itself, through the normal approval prompt.
+ */
+async function* commitByApp(session: AgentSession, commit: { files: string[]; messageRequest: { system: string; user: string } }): AsyncGenerator<AgentEvent> {
+  yield { type: "status", message: "Writing the commit message…" };
+  const reply = await session.askOnce(commit.messageRequest.system, commit.messageRequest.user);
+  let lines = reply ? sanitizeCommitMessage(reply) : null;
+  if (!lines) {
+    // A plain message that names the files is better than none; the command is shown for your approval.
+    lines = fallbackCommitMessage(commit.files);
+    yield { type: "status", message: "The model did not write a usable commit message, so a plain one is used. You see it in the command before you approve it." };
+  }
+  yield { type: "status", message: `Commit message: ${lines[0]}` };
+  const [add, commitCmd] = commitCommands(commit.files, lines);
+  for (const command of [add, commitCmd]) {
+    let succeeded = false;
+    for await (const event of session.runCommandForApp(command)) {
+      if (event.type === "tool.result") succeeded = event.result.ok;
+      yield event;
+    }
+    if (!succeeded) {
+      yield { type: "done", success: false, summary: "No commit was made: a git command did not finish (it was refused or failed)." };
+      return;
+    }
+  }
+  yield { type: "done", success: true, summary: `Committed: ${lines[0]}` };
+}
+
 async function doRunTask(
   registry: SessionRegistry,
   sessionId: string,
@@ -825,7 +856,14 @@ async function doRunTask(
         ? entry.session.compactNow()
         : resolved.kind === "message"
           ? commandMessage(resolved.text)
-          : withExpansionNote(resolved.command, resolved.command === "review" ? runReadOnly(entry.session, resolved.task, attachments) : entry.session.run(resolved.task, attachments));
+          : withExpansionNote(
+              resolved.command,
+              resolved.command === "review"
+                ? runReadOnly(entry.session, resolved.task, attachments)
+                : resolved.command === "commit" && resolved.commit
+                  ? commitByApp(entry.session, resolved.commit)
+                  : entry.session.run(resolved.task, attachments)
+            );
     for await (const event of events) {
       if (!isEphemeralStreamEvent(event)) entry.events.push(event);
       onEvent(event);

@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { commitTask, shellQuote } from "../../commitCommand.js";
+import { commitCommands, commitTask, fallbackCommitMessage, sanitizeCommitMessage, shellQuote } from "../../commitCommand.js";
 import { resolveSlashCommand } from "../../slashCommands.js";
 
 let failures = 0;
@@ -23,7 +23,7 @@ const make = async () => {
 
 console.log("/commit:");
 try {
-  check("a file name with a quote is made safe for the shell", shellQuote("it's.txt") === `'it'\\''s.txt'` && shellQuote("a b.txt") === "'a b.txt'");
+  check("a plain name is left as it is (single quotes would break cmd.exe); a name with a space is quoted", shellQuote("src/a-b_c.ts") === "src/a-b_c.ts" && shellQuote("a b.txt") === "'a b.txt'" && shellQuote("it's.txt") === `'it'\\''s.txt'`);
   check("no folder: it says to open one", !(await commitTask(null)).ok);
 
   const root = await make();
@@ -39,7 +39,7 @@ try {
   await fs.writeFile(path.join(root, ".env"), "TOKEN=sk-live-0123456789abcdefghijklmnop\n");
   await fs.writeFile(path.join(root, "new-file.txt"), "x\n");
   const r = await commitTask(root, "mention the fix");
-  check("the task holds the diff, the file list, the push ban and the hint", r.ok && r.task.includes("print(2)") && r.task.includes("git add -- 'app.py' 'new-file.txt'") && r.task.includes("Do not run git push") && r.task.includes("mention the fix"));
+  check("the task holds the diff, the file list, the push ban and the hint", r.ok && r.task.includes("print(2)") && r.task.includes("git add -- app.py new-file.txt") && r.task.includes("Do not run git push") && r.task.includes("mention the fix"));
   check("protected files and secrets are never listed or sent", r.ok && !r.task.includes(".env") && !r.task.includes("sk-live"));
   check("the request is last", r.ok && r.task.trimEnd().split("\n").pop()!.startsWith("Add only those files"));
 
@@ -90,7 +90,7 @@ try {
   await fs.mkdir(path.join(okName, "src"));
   await fs.writeFile(path.join(okName, "src", "my-file_v2.test.ts"), "x\n");
   const okRes = await commitTask(okName);
-  check("a normal name with a folder, dash and dots is accepted", okRes.ok && okRes.task.includes("'src/my-file_v2.test.ts'"));
+  check("a normal name with a folder, dash and dots is accepted", okRes.ok && okRes.task.includes("git add -- src/my-file_v2.test.ts"));
 
   const viaSlash = await resolveSlashCommand("/commit", undefined, undefined, root);
   check("/commit resolves to a task named commit", viaSlash.kind === "task" && viaSlash.command === "commit");
@@ -107,6 +107,24 @@ try {
   failures++;
   console.error("  FAIL - crashed:", err);
 }
+
+console.log("\nThe model's message, made safe:");
+{
+  const m = sanitizeCommitMessage("```text\nAdd a login page; fix `rm -rf` $(whoami) \"x\" | cat > /etc/passwd & echo %PATH%\n\nIt was missing.\nSecond line.\n```");
+  check("code fences are dropped and only plain marks stay", m !== null && m[0] === "Add a login page; fix rm -rf (whoami) x cat / etc / passwd echo PATH" .replace("/ etc / passwd", "/etc/passwd") && m.slice(1).join("|") === "It was missing.|Second line.");
+  const all = (m ?? []).join("");
+  check("nothing a shell reads inside double quotes survives", !/[`$"\\|&<>%!^]/.test(all));
+  check("the subject is cut to 70 characters", (sanitizeCommitMessage("x".repeat(200))?.[0] ?? "").length === 70);
+  const longSubject = sanitizeCommitMessage("Add a new route to the home page that displays the user's bookings first of all")?.[0] ?? "";
+  check("a long subject is cut at a word, not inside one", longSubject === "Add a new route to the home page that displays the user's bookings" && longSubject.length <= 70);
+  check("at most 6 body lines", (sanitizeCommitMessage(["s", ...Array.from({ length: 20 }, (_, i) => `line ${i}`)].join("\n"))?.length ?? 0) === 7);
+  check("a reply with nothing usable gives null", sanitizeCommitMessage("!!! ``` $$$ \n\n") === null && sanitizeCommitMessage("") === null);
+  check("letters in other languages are kept", sanitizeCommitMessage("Korrigiere Größe é")?.[0] === "Korrigiere Größe é");
+  check("the fallback names up to three files, else the count", fallbackCommitMessage(["src/a.ts", "b.md"])[0] === "Update a.ts, b.md" && fallbackCommitMessage(["a", "b", "c", "d"])[0] === "Update 4 files");
+  const [add, commit] = commitCommands(["a.txt", "src/b c.ts"], ["Fix it", "Why: x."]);
+  check("the two commands stage the listed files and commit with one -m per line", add === "git add -- a.txt 'src/b c.ts'" && commit === 'git commit -m "Fix it" -m "Why: x."');
+}
+
 for (const d of dirs) await fs.rm(d, { recursive: true, force: true });
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

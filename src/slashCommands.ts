@@ -43,7 +43,7 @@ export interface CustomCommand {
 }
 
 export type SlashResolution =
-  | { kind: "task"; task: string; /** Set when the task came from a custom command. */ command?: string }
+  | { kind: "task"; task: string; /** Set when the task came from a custom command. */ command?: string; /** Set by /commit: what the app needs to write the message and commit by itself, so any model works. */ commit?: { files: string[]; messageRequest: { system: string; user: string } } }
   | { kind: "compact" }
   | { kind: "message"; text: string };
 
@@ -189,7 +189,7 @@ export async function resolveSlashCommand(text: string, commandsDir: string | un
   }
   if (parsed.name === "commit" && !custom.some((c) => c.name === "commit")) {
     const commit = await commitTask(workspaceRoot, parsed.args);
-    return commit.ok ? { kind: "task", task: commit.task, command: "commit" } : { kind: "message", text: commit.message };
+    return commit.ok ? { kind: "task", task: commit.task, command: "commit", commit: { files: commit.files, messageRequest: commit.messageRequest } } : { kind: "message", text: commit.message };
   }
   const command = custom.find((c) => c.name === parsed.name);
   if (!command) return { kind: "message", text: `There is no command /${parsed.name}. Type /help to see the available commands.` };
