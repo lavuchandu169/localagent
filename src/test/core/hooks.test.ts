@@ -231,6 +231,82 @@ try {
     check("without a hook, the automatic test run happens after an edit", control.testsRan === true);
     check("a hook on run_command also blocks the automatic test run", guarded.testsRan === false && guarded.events.some((e) => e.type === "status" && e.message.includes("no commands")));
   }
+
+  console.log("\nTask hooks (task_start, task_end):");
+  {
+    const file = path.join(dir, "task-hooks.json");
+    await fs.writeFile(file, JSON.stringify({ hooks: [{ event: "task_start", command: "echo hi" }, { event: "task_end", tool: "*", command: "echo bye" }] }));
+    const loaded = await loadHooks(file);
+    check("a task hook loads without a tool name", loaded.length === 2 && loaded[0]!.event === "task_start" && loaded[0]!.tool === "*");
+    await fs.writeFile(file, JSON.stringify({ hooks: [{ event: "task_begin", command: "echo hi" }] }));
+    check("an unknown event is still refused, and the message lists the real ones", await loadHooks(file).then(() => false, (e) => String(e.message).includes("task_start") && String(e.message).includes("before_tool")));
+    await fs.writeFile(file, JSON.stringify({ hooks: [{ event: "before_tool", command: "echo hi" }] }));
+    check("a tool hook still needs its tool name", await loadHooks(file).then(() => false, () => true));
+
+    const record = await script("record", 'const fs=require("fs");let d="";process.stdin.on("data",c=>d+=c).on("end",()=>fs.appendFileSync(process.argv[2],d+"\\n"))');
+    const log = path.join(dir, "task-log.txt");
+    const recordCmd = `${record} "${log}"`;
+    const ok = await runSession([{ event: "task_start", tool: "*", command: recordCmd }, { event: "task_end", tool: "*", command: recordCmd }], [final]);
+    const lines = (await fs.readFile(log, "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+    check("both hooks run once for a task, start first, with the task and the result", lines.length === 2 && lines[0].event === "task_start" && lines[0].task === "change a.txt" && lines[1].event === "task_end" && lines[1].success === true && lines[1].summary === "done");
+    check("the task itself still runs and finishes", ok.events.some((e) => e.type === "done" && e.success));
+
+    const deny = await script("deny-start", 'console.error("no tasks today"); process.exit(1)');
+    const blocked = await runSession([{ event: "task_start", tool: "*", command: deny }], [editTurn("e1", "a.txt"), final]);
+    check("a failing task_start hook stops the task before the model or any tool runs", blocked.content === "old\n" && blocked.events.every((e) => !e.type.startsWith("tool") && !(e.type === "status" && e.message.includes("thinking"))) && blocked.events.some((e) => e.type === "error" && e.message.includes("no tasks today")) && blocked.events.some((e) => e.type === "done" && !e.success));
+
+    const say = await script("say-end", 'console.log("formatted")');
+    const ended = await runSession([{ event: "task_end", tool: "*", command: say }], [final]);
+    const doneIndex = ended.events.findIndex((e) => e.type === "done");
+    const noteIndex = ended.events.findIndex((e) => e.type === "status" && e.message.includes("formatted"));
+    check("a task_end hook's output is shown, before the done event", noteIndex >= 0 && noteIndex < doneIndex);
+
+    const failEnd = await script("fail-end", "process.exit(3)");
+    const afterFail = await runSession([{ event: "task_end", tool: "*", command: failEnd }], [final]);
+    check("a failing task_end hook cannot undo or fail the task", afterFail.events.some((e) => e.type === "done" && e.success));
+
+    const noTaskHooksForTools = await runSession([{ event: "task_start", tool: "*", command: deny }, { event: "after_tool", tool: "*", command: say }], [final]);
+    check("a task_start hook is not run for tool calls (no cross-talk)", noTaskHooksForTools.events.every((e) => !(e.type === "status" && e.message.includes("after edit_file"))));
+
+    // A helper (delegate_task) must not run the task hooks again: they are for the user's task.
+    {
+      const countLog = path.join(dir, "helper-log.txt");
+      const rec = await script("record-count", `require("fs").appendFileSync(process.argv[2], "x")`);
+      const ws = await fs.mkdtemp(path.join(dir, "ws-"));
+      await fs.writeFile(path.join(ws, "a.txt"), "old\n");
+      const hooksList: Hook[] = [{ event: "task_start", tool: "*", command: `${rec} "${countLog}"` }, { event: "task_end", tool: "*", command: `${rec} "${countLog}"` }];
+      const session = new AgentSession({
+        workspaceRoot: ws,
+        model: "mock",
+        provider: new MockProvider([{ turn: { type: "tool_calls", toolCalls: [{ id: "d1", name: "delegate_task", arguments: { task: "look at a.txt" } }] } }, { turn: { type: "final", content: "helper says hi" } }, final]),
+        tools: defaultToolRegistry(() => [], { delegate: true }),
+        permissionMode: "DEFAULT",
+        getHooks: async () => hooksList,
+      });
+      for await (const _ of session.run("ask a helper")) void _;
+      check("a helper does not run the task hooks again (one start and one end in all)", (await fs.readFile(countLog, "utf8")) === "xx");
+    }
+
+    // A stopped task leaves no trace in the conversation, so the next task starts clean.
+    {
+      const ws = await fs.mkdtemp(path.join(dir, "ws-"));
+      let block = true;
+      const session = new AgentSession({
+        workspaceRoot: ws,
+        model: "mock",
+        provider: new MockProvider([final]),
+        tools: defaultToolRegistry(),
+        permissionMode: "DEFAULT",
+        getHooks: async () => (block ? [{ event: "task_start", tool: "*", command: deny }] : []),
+      });
+      for await (const _ of session.run("first")) void _;
+      const before = (session as any).messages.length;
+      block = false;
+      for await (const _ of session.run("second")) void _;
+      const texts = JSON.stringify((session as any).messages);
+      check("the task that a hook stopped is not left in the conversation", !texts.includes('"first"') && texts.includes('"second"') && before >= 1);
+    }
+  }
 } finally {
   // A process that just exited can still hold the folder for a moment on Windows (EBUSY): retry.
   await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

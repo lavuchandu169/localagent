@@ -17,9 +17,12 @@ const MAX_COMMAND_LENGTH = 2000;
 const MAX_OUTPUT_CHARS = 2000;
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+export const HOOK_EVENTS = ["before_tool", "after_tool", "task_start", "task_end"] as const;
+export type HookEvent = (typeof HOOK_EVENTS)[number];
+
 export interface Hook {
-  event: "before_tool" | "after_tool";
-  /** A tool name, or "*" for every tool. */
+  event: HookEvent;
+  /** A tool name, or "*" for every tool. Ignored by task_start and task_end, which run once per task. */
   tool: string;
   command: string;
 }
@@ -52,11 +55,14 @@ export async function loadHooks(filePath: string | undefined): Promise<Hook[]> {
     const where = `hook ${i + 1}`;
     if (!item || typeof item !== "object") throw problem(`${where} is not an object`);
     const { event, tool, command } = item as Record<string, unknown>;
-    if (event !== "before_tool" && event !== "after_tool") throw problem(`${where} needs "event" to be "before_tool" or "after_tool"`);
-    if (typeof tool !== "string" || !tool.trim()) throw problem(`${where} needs a "tool" name, or "*"`);
+    if (typeof event !== "string" || !(HOOK_EVENTS as readonly string[]).includes(event)) throw problem(`${where} needs "event" to be one of ${HOOK_EVENTS.map((e) => `"${e}"`).join(", ")}`);
+    const perTask = event === "task_start" || event === "task_end";
+    // A task hook has no tool, so "tool" may be left out.
+    if (!perTask && (typeof tool !== "string" || !tool.trim())) throw problem(`${where} needs a "tool" name, or "*"`);
+    if (perTask && tool !== undefined && typeof tool !== "string") throw problem(`${where} has a "tool" that is not text`);
     if (typeof command !== "string" || !command.trim()) throw problem(`${where} needs a "command"`);
     if (command.length > MAX_COMMAND_LENGTH) throw problem(`${where} has a command longer than ${MAX_COMMAND_LENGTH} characters`);
-    return { event, tool: tool.trim(), command: command.trim() };
+    return { event: event as HookEvent, tool: typeof tool === "string" && tool.trim() ? tool.trim() : "*", command: command.trim() };
   });
 }
 
@@ -95,7 +101,7 @@ function runHook(hook: Hook, payload: Record<string, unknown>, workspaceRoot: st
       env: {
         ...process.env,
         LOCALAGENT_EVENT: hook.event,
-        LOCALAGENT_TOOL: String(payload.tool),
+        LOCALAGENT_TOOL: String(payload.tool ?? ""),
         LOCALAGENT_WORKSPACE: workspaceRoot,
         // On Windows, cmd.exe looks in the current folder before PATH. The current
         // folder is the workspace, so a program planted there could run in place
@@ -159,6 +165,29 @@ export async function runAfterHooks(hooks: Hook[], call: ToolCall, result: ToolR
   for (const hook of matching(hooks, "after_tool", call.name)) {
     const payload = { event: "after_tool", tool: call.name, arguments: call.arguments, workspace: workspaceRoot, result: { ok: result.ok, error: result.error ?? null } };
     const outcome = await runHook(hook, payload, workspaceRoot, options);
+    if (outcome.output) notes.push(outcome.output);
+  }
+  return notes;
+}
+
+const MAX_TASK_TEXT = 4000;
+
+/** Runs the task_start hooks, in order, before the model sees the task. The first one that fails in any way stops the task. */
+export async function runTaskStartHooks(hooks: Hook[], task: string, workspaceRoot: string, options: RunOptions = {}): Promise<{ blocked: false; notes: string[] } | { blocked: true; message: string }> {
+  const notes: string[] = [];
+  for (const hook of hooks.filter((h) => h.event === "task_start")) {
+    const outcome = await runHook(hook, { event: "task_start", task: task.slice(0, MAX_TASK_TEXT), workspace: workspaceRoot }, workspaceRoot, options);
+    if (!outcome.ok) return { blocked: true, message: outcome.output };
+    if (outcome.output) notes.push(outcome.output);
+  }
+  return { blocked: false, notes };
+}
+
+/** Runs the task_end hooks when a task has finished and returns what they printed. They cannot undo the task. */
+export async function runTaskEndHooks(hooks: Hook[], result: { success: boolean; summary: string }, workspaceRoot: string, options: RunOptions = {}): Promise<string[]> {
+  const notes: string[] = [];
+  for (const hook of hooks.filter((h) => h.event === "task_end")) {
+    const outcome = await runHook(hook, { event: "task_end", success: result.success, summary: result.summary.slice(0, MAX_TASK_TEXT), workspace: workspaceRoot }, workspaceRoot, options);
     if (outcome.output) notes.push(outcome.output);
   }
   return notes;
