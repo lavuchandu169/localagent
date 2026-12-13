@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { initCommand } from "./initCommand.js";
 import { reviewTask } from "./reviewCommand.js";
+import { commitTask } from "./commitCommand.js";
 import { looksLikeFilePath, parseRangeMention } from "./mentions.js";
 import { importSkillCommand } from "./skillImport.js";
 import { foldersCommand } from "./extraFolders.js";
@@ -28,6 +29,7 @@ const BUILTIN_COMMANDS: { name: string; description: string; overridable?: boole
   { name: "import-skill", description: "Bring in a skill from another agent (such as an OpenClaw skill folder): /import-skill ~/.openclaw/skills/weather" },
   { name: "folders", description: "Let the agent read folders outside the workspace (read only): /folders add /path, /folders remove /path" },
   { name: "init", description: "Write a first AGENTS.md for this project (README summary, commands, code map). Never overwrites an existing one" },
+  { name: "commit", description: "Write a commit message for the uncommitted changes and commit them (you approve the commands): /commit, or /commit with a hint. Your own commit.md command replaces it", overridable: true },
   { name: "review", description: "Review the uncommitted changes in this project: /review, or /review security to focus on one thing. Your own review.md command replaces it", overridable: true },
   { name: "memory", description: "Show what is saved in memory" },
   { name: "remember", description: "Save a note for every later conversation (--user for a note about you, in every project)" },
@@ -184,6 +186,10 @@ export async function resolveSlashCommand(text: string, commandsDir: string | un
   if (parsed.name === "review" && !custom.some((c) => c.name === "review")) {
     const review = await reviewTask(workspaceRoot, parsed.args);
     return review.ok ? { kind: "task", task: review.task, command: "review" } : { kind: "message", text: review.message };
+  }
+  if (parsed.name === "commit" && !custom.some((c) => c.name === "commit")) {
+    const commit = await commitTask(workspaceRoot, parsed.args);
+    return commit.ok ? { kind: "task", task: commit.task, command: "commit" } : { kind: "message", text: commit.message };
   }
   const command = custom.find((c) => c.name === parsed.name);
   if (!command) return { kind: "message", text: `There is no command /${parsed.name}. Type /help to see the available commands.` };

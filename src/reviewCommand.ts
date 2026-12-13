@@ -59,19 +59,24 @@ async function unsafeRepoConfigKey(root: string): Promise<string | null> {
 
 export type ReviewResult = { ok: true; task: string } | { ok: false; message: string };
 
-/** The review task for the folder's uncommitted changes, or a message that says why there is none. */
-export async function reviewTask(workspaceRoot: string | null, focus = ""): Promise<ReviewResult> {
-  if (!workspaceRoot) return { ok: false, message: "Open a project folder first (top of the composer), then type /review." };
+export type Changes = { ok: true; diff: string; cut: string; notes: string[]; changed: string[]; added: string[] } | { ok: false; message: string };
+
+/**
+ * The uncommitted changes of a folder, read safely (see the notes at the top of this file). `command` is the
+ * slash command that asked, used only in messages. `changed` and `added` are the file names that are not protected.
+ */
+export async function readChanges(workspaceRoot: string | null, command: string): Promise<Changes> {
+  if (!workspaceRoot) return { ok: false, message: `Open a project folder first (top of the composer), then type /${command}.` };
   if (isTooBroadForMentions(workspaceRoot)) return { ok: false, message: "This folder is too broad (it is your home folder or holds it). Choose a project folder first." };
   try {
     await git(workspaceRoot, ["rev-parse", "--is-inside-work-tree"]);
   } catch {
-    return { ok: false, message: "This folder is not a git project, so there are no changes to review. Run git init and commit once, then make a change." };
+    return { ok: false, message: "This folder is not a git project, so there are no changes. Run git init and commit once, then make a change." };
   }
   try {
     const unsafe = await unsafeRepoConfigKey(workspaceRoot);
     if (unsafe) {
-      return { ok: false, message: `This repository's own git config has a setting that can run a program or contact a server (${unsafe}), so /review does not run git here. Review the changes with git diff yourself, or remove that setting from .git/config.` };
+      return { ok: false, message: `This repository's own git config has a setting that can run a program or contact a server (${unsafe}), so /${command} does not run git here. Use git yourself, or remove that setting from .git/config.` };
     }
     let flags = ["-c", "core.attributesFile="];
     // Git 2.40 or later can also ignore the working tree's .gitattributes entirely. An older git still has the refusal above for any repository that defines a filter.
@@ -82,8 +87,9 @@ export async function reviewTask(workspaceRoot: string | null, focus = ""): Prom
     const untracked = (await git(workspaceRoot, ["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean);
     const allowed = names.filter((n) => !isProtectedPath(n));
     const hidden = names.length - allowed.length;
-    if (allowed.length === 0 && untracked.filter((n) => !isProtectedPath(n)).length === 0) {
-      return { ok: false, message: hidden > 0 ? "The only changes are in protected files (such as .env or keys), which are never sent to the model." : "There are no uncommitted changes to review." };
+    const newFiles = untracked.filter((n) => !isProtectedPath(n));
+    if (allowed.length === 0 && newFiles.length === 0) {
+      return { ok: false, message: hidden > 0 ? "The only changes are in protected files (such as .env or keys), which are never sent to the model." : "There are no uncommitted changes." };
     }
     const shownNames = allowed.slice(0, MAX_FILES);
     let diff = shownNames.length > 0 ? await git(workspaceRoot, ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-color", "--unified=3", base, "--", ...shownNames], flags) : "";
@@ -91,30 +97,36 @@ export async function reviewTask(workspaceRoot: string | null, focus = ""): Prom
     let cut = "";
     if (diff.length > MAX_DIFF_CHARS) {
       diff = diff.slice(0, MAX_DIFF_CHARS);
-      cut = "\n(The diff is longer than this. It was cut here. Review what is shown and say that the rest was not shown.)";
+      cut = "\n(The diff is longer than this. It was cut here. Say that the rest was not shown.)";
     }
-    const newFiles = untracked.filter((n) => !isProtectedPath(n)).slice(0, 30);
     const notes: string[] = [];
     if (allowed.length > MAX_FILES) notes.push(`${allowed.length - MAX_FILES} more changed files are not shown.`);
     if (hidden > 0) notes.push(`${hidden} changed protected file(s) are left out on purpose.`);
-    if (newFiles.length > 0) notes.push(`New files that git does not track yet (not shown): ${newFiles.join(", ")}`);
-    // The changes come first and the request last: a small model follows the end of a long message best,
-    // and it answers a plain "write a review" better than a list of things not to do. Files are protected by PLAN mode, not by this text.
-    const task = [
-      "These are the uncommitted changes in the project:",
-      "",
-      "```diff",
-      diff.trimEnd(),
-      "```",
-      cut,
-      notes.join("\n"),
-      "",
-      `Write a code review of these changes as plain text.${focus ? ` Focus on: ${focus}.` : ""} List each problem with the file, what is wrong and a fix. Look for bugs, missing error handling and security problems. If you find nothing wrong, say so in one line.`,
-    ].filter((part, i, all) => part !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
-    return { ok: true, task };
+    if (newFiles.length > 0) notes.push(`New files that git does not track yet (not shown): ${newFiles.slice(0, 30).join(", ")}`);
+    return { ok: true, diff, cut, notes, changed: allowed, added: newFiles };
   } catch (err) {
     // A git that fails (a broken repository, a hostile config it refuses) is reported, never thrown.
     const first = (err instanceof Error ? err.message : String(err)).split("\n").find((l) => l.trim()) ?? "git failed";
     return { ok: false, message: `Could not read the changes with git: ${first.slice(0, 200)}` };
   }
+}
+
+/** The review task for the folder's uncommitted changes, or a message that says why there is none. */
+export async function reviewTask(workspaceRoot: string | null, focus = ""): Promise<ReviewResult> {
+  const changes = await readChanges(workspaceRoot, "review");
+  if (!changes.ok) return changes;
+  // The changes come first and the request last: a small model follows the end of a long message best,
+  // and it answers a plain "write a review" better than a list of things not to do. Files are protected by PLAN mode, not by this text.
+  const task = [
+    "These are the uncommitted changes in the project:",
+    "",
+    "```diff",
+    changes.diff.trimEnd(),
+    "```",
+    changes.cut ? changes.cut.replace("Say that the rest was not shown.", "Review what is shown and say that the rest was not shown.") : "",
+    changes.notes.join("\n"),
+    "",
+    `Write a code review of these changes as plain text.${focus ? ` Focus on: ${focus}.` : ""} List each problem with the file, what is wrong and a fix. Look for bugs, missing error handling and security problems. If you find nothing wrong, say so in one line.`,
+  ].filter((part, i, all) => part !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
+  return { ok: true, task };
 }
