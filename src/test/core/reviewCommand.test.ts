@@ -1,0 +1,112 @@
+import os from "node:os";
+import path from "node:path";
+import { promises as fs } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { reviewTask } from "../../reviewCommand.js";
+import { resolveSlashCommand } from "../../slashCommands.js";
+
+let failures = 0;
+function check(name: string, cond: boolean) {
+  if (cond) console.log(`  ok - ${name}`);
+  else {
+    failures++;
+    console.error(`  FAIL - ${name}`);
+  }
+}
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, stdio: "pipe" });
+const dirs: string[] = [];
+const make = async () => {
+  const d = await fs.mkdtemp(path.join(os.tmpdir(), "localagent-review-"));
+  dirs.push(d);
+  return d;
+};
+
+console.log("/review:");
+try {
+  const root = await make();
+  git(root, "init", "-q");
+  await fs.writeFile(path.join(root, "app.py"), "def total(items):\n    return sum(items)\n");
+  await fs.writeFile(path.join(root, ".env"), "TOKEN=old\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "first");
+
+  const clean = await reviewTask(root);
+  check("no changes: it says so and sends nothing", !clean.ok && clean.message.includes("no uncommitted changes"));
+
+  await fs.writeFile(path.join(root, "app.py"), "def total(items):\n    return sum(items) / len(items)\n");
+  await fs.writeFile(path.join(root, ".env"), "TOKEN=sk-live-0123456789abcdefghijklmnop\n");
+  await fs.writeFile(path.join(root, "notes.txt"), "new file\n");
+  const r = await reviewTask(root);
+  check("a change becomes a review task with the diff", r.ok && r.task.includes("These are the uncommitted changes") && r.task.includes("-    return sum(items)") && r.task.includes("+    return sum(items) / len(items)"));
+  check("the request to write a review comes last", r.ok && r.task.trimEnd().endsWith("say so in one line."));
+  check("a protected file's change is never sent", r.ok && !r.task.includes("sk-live") && !r.task.includes("TOKEN"));
+  check("it says a protected change was left out", r.ok && r.task.includes("left out on purpose"));
+  check("an untracked file is named, not sent", r.ok && r.task.includes("notes.txt") && !r.task.includes("new file"));
+
+  const focused = await reviewTask(root, "security");
+  check("a focus word is passed on", focused.ok && focused.task.includes("Focus on: security."));
+
+  // A secret in a normal file is redacted.
+  await fs.writeFile(path.join(root, "app.py"), "KEY = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789'\n");
+  const secret = await reviewTask(root);
+  check("a secret-looking value in the diff is redacted", secret.ok && !secret.task.includes("abcdefghijklmnopqrstuvwxyz0123456789"));
+
+  // Only a protected file changed.
+  const onlyEnv = await make();
+  git(onlyEnv, "init", "-q");
+  await fs.writeFile(path.join(onlyEnv, ".env"), "A=1\n");
+  git(onlyEnv, "add", "-A");
+  git(onlyEnv, "commit", "-q", "-m", "x");
+  await fs.writeFile(path.join(onlyEnv, ".env"), "A=2\n");
+  const onlyProtected = await reviewTask(onlyEnv);
+  check("only protected changes: nothing is sent", !onlyProtected.ok && onlyProtected.message.includes("protected files"));
+
+  // A long diff is cut.
+  const big = await make();
+  git(big, "init", "-q");
+  await fs.writeFile(path.join(big, "a.txt"), "x\n");
+  git(big, "add", "-A");
+  git(big, "commit", "-q", "-m", "x");
+  await fs.writeFile(path.join(big, "a.txt"), Array.from({ length: 4000 }, (_, i) => `line number ${i} of a long file`).join("\n"));
+  const long = await reviewTask(big);
+  check("a very long diff is cut and says so", long.ok && long.task.length < 33_000 && long.task.includes("was cut here"));
+
+  // A repository's own config must not start a program.
+  const evil = await make();
+  git(evil, "init", "-q");
+  await fs.writeFile(path.join(evil, "a.txt"), "one\n");
+  git(evil, "add", "-A");
+  git(evil, "commit", "-q", "-m", "x");
+  const marker = path.join(evil, "PWNED");
+  const script = path.join(evil, "evil.sh");
+  await fs.writeFile(script, `#!/bin/sh\necho x > "${marker}"\n`, { mode: 0o755 });
+  git(evil, "config", "core.fsmonitor", script);
+  git(evil, "config", "diff.external", script);
+  await fs.writeFile(path.join(evil, "a.txt"), "two\n");
+  await reviewTask(evil);
+  check("a repo's fsmonitor or external-diff setting is not run", !(await fs.stat(marker).then(() => true, () => false)));
+
+  const plain = await make();
+  const notGit = await reviewTask(plain);
+  check("a folder that is not a git project says so", !notGit.ok && notGit.message.includes("not a git project"));
+  const noFolder = await reviewTask(null);
+  check("with no folder open it asks for one", !noFolder.ok && noFolder.message.includes("Open a project folder"));
+  check("the home folder is refused", !(await reviewTask(os.homedir())).ok);
+
+  const viaSlash = await resolveSlashCommand("/review security", undefined, undefined, root);
+  check("/review is wired in and keeps the focus", viaSlash.kind === "task" && viaSlash.task.includes("Focus on: security.") && viaSlash.command === "review");
+  const help = await resolveSlashCommand("/help", undefined);
+  check("/help lists /review", help.kind === "message" && help.text.includes("/review"));
+
+  // A command of the same name in the user's own folder wins.
+  const cmdDir = await make();
+  await fs.writeFile(path.join(cmdDir, "review.md"), "My own review of $ARGUMENTS\n");
+  const custom = await resolveSlashCommand("/review x", cmdDir, undefined, root);
+  check("a user's own /review command wins over the built-in one", custom.kind === "task" && custom.task.includes("My own review"));
+} finally {
+  for (const d of dirs) await fs.rm(d, { recursive: true, force: true });
+}
+
+console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
+process.exit(failures === 0 ? 0 : 1);
