@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { importCandidates, isTestFile } from "../../testImports.js";
-import { AgentSession, emptyReplyNudge, announcesActionWithoutDoingIt, endsWithUnrunToolCall, partialReadReminder, ANNOUNCED_ACTION_NUDGE, refusesFileAccess } from "../../agent.js";
+import { AgentSession, emptyReplyNudge, announcesActionWithoutDoingIt, endsWithUnrunToolCall, partialReadReminder, ANNOUNCED_ACTION_NUDGE, refusesFileAccess, refusesCapability } from "../../agent.js";
 import { asksWhatIsInFolder, asksAboutProject, overviewFilesIn } from "../../ungroundedPaths.js";
 import { defaultToolRegistry } from "../../toolRegistry.js";
 import { MockProvider } from "../../providers/mockProvider.js";
@@ -92,11 +92,19 @@ console.log("\nrefusesFileAccess (a real 7B model said this and never called a t
   check("an answer, an offer or a different refusal is not matched", !no.some(refusesFileAccess));
 }
 
+console.log("\nrefusesCapability (a real 3B model said these before it tried any tool):");
+{
+  const yes = ["I'm sorry, but I can't scan the entire workspace or provide a detailed overview of all files and directories.", "I'm sorry, but I can't create or modify files in this workspace. If you have any other questions, ask!", "I'm sorry, but I can't help with that.", "I'm sorry, but I can't assist with that request.", "I cannot update the file.", "Unfortunately I am unable to run commands.", "I apologize, but I can't read that file."];
+  check("a refusal to do the task is matched", yes.every(refusesCapability));
+  const no = ["I can help you with a variety of tasks, including reading files.", "Here is the plan. I can't run it until you approve.".repeat(1), "The function cannot be called twice because it is not re-entrant.", "I can't believe how clean this code is.", "Hello! How can I assist you today?", "I'm sorry, but I can't assist with that request. ".repeat(20)];
+  check("an ordinary answer, or a refusal that is not at the start, or a long reply, is not matched", !no.some(refusesCapability));
+}
+
 console.log("\nasksAboutProject:");
 {
-  const yes = ["can you see all the files of my project and tell me what it is with detailed information p/s", "tell me what are those files in my workspace", "describe this project", "tell me about my project", "explain my app", "give me an overview of the codebase", "what does this project do"];
+  const yes = ["can you see all the files of my project and tell me what it is with detailed information p/s", "tell me what are those files in my workspace", "describe this project", "tell me about my project", "explain my app", "give me an overview of the codebase", "what does this project do", "can you scan entair workspace and give me brief", "scan the whole project", "explore this codebase", "analyze my workspace", "go through all the files in my project"];
   check("questions about what the project is are matched", yes.every((t) => asksAboutProject(t)));
-  const no = ["hello", "write me a quick sort in python", "what's in app.py", "explain binary search with a short python example", "tell me about yourself", "fix the bug in my project", "x".repeat(250)];
+  const no = ["hello", "write me a quick sort in python", "what's in app.py", "explain binary search with a short python example", "tell me about yourself", "fix the bug in my project", "scan app.py for bugs", "explore the options for sorting", "write a brief poem", "x".repeat(250)];
   check("other tasks are not matched", !no.some((t) => asksAboutProject(t)));
   check("overview files are the README first, top level only, at most three", JSON.stringify(overviewFilesIn(["src/app.py", "app.py", "README.md", "package.json", "main.py", "static/css/a.css"])) === JSON.stringify(["README.md", "package.json", "app.py"]));
   check("a folder with none of them gives none", overviewFilesIn(["a.txt", "docs/readme.md"]).length === 0);
@@ -125,6 +133,10 @@ console.log("\npartialReadReminder:");
   check("with the app's count of the whole file, the note gives the numbers", !!counted && counted.includes("70 function definitions and 2 class definitions") && counted.includes("do not count the part you see"));
   check("with no count there are no numbers in the note", !!part && !part.includes("function definitions"));
   check("the note says that it is from the app, not the user", !!part && part.startsWith("[Automatic note from the app, not from the user.]"));
+  const asked = partialReadReminder("app.py", { truncated: true, output: { startLine: 1, endLine: 103, totalLines: 352, wholeFile: { functions: 13, classes: 3 } } }, "how many functions are in app.py");
+  check("a counting question still gets the counts", !!asked && asked.includes("13 function definitions"));
+  const edit = partialReadReminder("app.py", { truncated: true, output: { startLine: 1, endLine: 103, totalLines: 352, wholeFile: { functions: 13, classes: 3 } } }, "just update the app.py with better logic");
+  check("a request to change the file gets no counts, and is told to edit or ask", !!edit && !edit.includes("function definitions") && edit.includes("edit_file") && edit.includes("one short question"));
   check("a whole file gives no note", partialReadReminder("a.js", { truncated: false, output: { totalLines: 3 } }) === null);
 }
 
@@ -263,6 +275,29 @@ try {
     const { session: s } = session([list, final("I don't have access to read the files in that folder, the tool refused.")]);
     await collect(s, "what is in the src folder?");
     check("a refusal after a tool was tried is not sent back", !s.getMessages().some((m) => m.role === "user" && m.content.includes("you do have tools")));
+  }
+
+  console.log("\nA refusal to do the task, before any tool was tried (a real 3B model said \"I can't scan the entire workspace\"):");
+  {
+    const refusal = "I'm sorry, but I can't scan the entire workspace or provide a detailed overview of all files and directories.";
+    const list = { turn: { type: "tool_calls", toolCalls: [{ id: "c1", name: "list_directory", arguments: { path: "src" } }] } } as ChatResponse;
+    const { session: s } = session([final(refusal), list, final("src holds math.js and more.")]);
+    const events = await collect(s, "show me what is in the src folder please");
+    check("the model is sent back once, with the list of its tools", s.getMessages().filter((m) => m.role === "user" && m.content.includes("you can do this with your tools")).length === 1);
+    check("it then uses a tool and answers; the refusal is not the answer", events.some((e) => e.type === "tool.start" && e.call.name === "list_directory") && !events.some((e) => e.type === "text" && e.text.includes("I can't scan")));
+    check("the person sees a status line about it", events.some((e) => e.type === "status" && e.message.includes("cannot do this")));
+  }
+  {
+    const refusal = "I'm sorry, but I can't assist with that request.";
+    const { session: s } = session([final(refusal), final(refusal)]);
+    const events = await collect(s, "show me what is in the src folder please");
+    check("a second refusal is shown after one nudge only", s.getMessages().filter((m) => m.role === "user" && m.content.includes("you can do this with your tools")).length === 1 && events.some((e) => e.type === "text" && e.text.includes("can't assist")));
+  }
+  {
+    const provider = new MockProvider([final("I'm sorry, but I can't create files in this mode.")]);
+    const planSession = new AgentSession({ workspaceRoot: root, model: "mock", provider, tools: defaultToolRegistry(), permissionMode: "PLAN", onApprovalNeeded: async () => ({ approved: true }) });
+    await collect(planSession, "create the file notes.txt");
+    check("in plan mode a refusal to change files is true, and is not sent back", !planSession.getMessages().some((m) => m.role === "user" && m.content.includes("you can do this with your tools")));
   }
 
   console.log("\nThe nudge after code with no edit_file call:");

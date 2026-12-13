@@ -37,6 +37,8 @@ try {
   check("a rewrite that keeps the file and adds a line is allowed", header.result?.result.ok === true && header.text.startsWith("// Reviewed 2026\n") && header.text.includes("step99"));
   const half = await run({ path: "data.js", content: BIG.slice(0, Math.floor(BIG.length * 0.6)) });
   check("a rewrite that keeps 60% is allowed", half.result?.result.ok === true);
+  const gutted = await run({ path: "data.js", content: BIG.slice(0, Math.floor(BIG.length * 0.53)) });
+  check("a rewrite that keeps only 53% is refused (a real 3B model dropped half of app.py this way)", gutted.result?.result.ok === false && /removes most of the file/.test(gutted.result.result.error ?? ""));
   const targeted = await run({ path: "data.js", old_string: "stage: 0 }", new_string: "stage: 0, x: 1 }" });
   check("old_string and new_string are not affected", targeted.result?.result.ok === true && targeted.text.includes("x: 1"));
   await fs.writeFile(path.join(root, "small.js"), "const a = 1;\n");
