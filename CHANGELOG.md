@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.234 — 2026-12-13
+
+- Add /init: write a first AGENTS.md from the files in the project
+
 ## v0.1.0-beta.233 — 2026-12-13
 
 - Give the model a map of the code when it is asked what the project is
