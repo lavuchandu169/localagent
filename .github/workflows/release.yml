@@ -213,8 +213,8 @@ jobs:
         # Runs after the build. A failure here marks the release job red, so
         # an unsigned or un-notarized Mac build is never missed.
         run: |
-          app=$(find dist -maxdepth 3 -name "*.app" -type d | head -1)
-          if [ -z "$app" ]; then echo "::error::No .app found in dist"; exit 1; fi
+          app=$(find release -maxdepth 3 -name "*.app" -type d | head -1)
+          if [ -z "$app" ]; then echo "::error::No .app found in release"; exit 1; fi
           echo "Checking $app"
           codesign --verify --deep --strict --verbose=2 "$app"
           details=$(codesign -dv --verbose=4 "$app" 2>&1)
