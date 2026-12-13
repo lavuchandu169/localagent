@@ -106,6 +106,20 @@ try {
   check("a filter named in the repo config is not run by the diff", !(await fs.stat(marker2).then(() => true, () => false)));
   check("the review still works in a folder that defines a filter", filteredResult.ok && filteredResult.task.includes("+two"));
 
+  // A changed file whose NAME is a pattern must not pull in other files: names go back to git as literal paths.
+  if (process.platform !== "win32") {
+    const magic = await make();
+    git(magic, "init", "-q");
+    await fs.writeFile(path.join(magic, "*"), "star one\n");
+    await fs.writeFile(path.join(magic, ".env"), "TOKEN=old\n");
+    git(magic, "add", "-A");
+    git(magic, "commit", "-q", "-m", "x");
+    await fs.writeFile(path.join(magic, "*"), "star two\n");
+    await fs.writeFile(path.join(magic, ".env"), "TOKEN=sk-live-0123456789abcdefghijklmnop\n");
+    const magicResult = await reviewTask(magic).catch(() => ({ ok: false as const, message: "threw" }));
+    check("a file named * does not pull a protected file's diff in", magicResult.ok && magicResult.task.includes("+star two") && !magicResult.task.includes("TOKEN") && !magicResult.task.includes("sk-live"));
+  }
+
   const plain = await make();
   const notGit = await reviewTask(plain);
   check("a folder that is not a git project says so", !notGit.ok && notGit.message.includes("not a git project"));

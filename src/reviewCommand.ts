@@ -9,12 +9,12 @@ const run = promisify(execFile);
  * /review: asks the model to review the uncommitted changes. The app runs git and puts the diff
  * in the task, so a small model never has to find or run a command. Git runs with no shell, the
  * features that let a repository's own config start a program are switched off, protected files
- * (.env, keys) are left out of the diff, and secret-looking text in it is redacted.
+ * (.env, keys) are left out of the diff (names are passed back to git as literal paths, so a file called "*" cannot match more), and secret-looking text in it is redacted.
  */
 
 const MAX_DIFF_CHARS = 30_000;
 const MAX_FILES = 200;
-const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "diff.external=", "--no-optional-locks"];
+const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "diff.external=", "--no-optional-locks", "--literal-pathspecs"];
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 async function git(root: string, args: string[], flags: string[] = []): Promise<string> {
