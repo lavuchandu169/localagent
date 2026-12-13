@@ -23,7 +23,7 @@ function embeddedModelIdsByCategory(category: "coding" | "chat"): string {
 const SWITCHES = new Set(["json"]);
 
 /** Events that only drive live rendering in the app. They would be noise in a script's output. */
-const JSON_SKIPPED_EVENTS = new Set(["text.delta", "tool_call.start", "tool_call.delta", "stream.reset", "perf"]);
+const JSON_SKIPPED_EVENTS = new Set(["text.delta", "tool_call.start", "tool_call.delta", "stream.reset", "perf", "background"]);
 
 /**
  * Prints a run's events and returns whether it succeeded. In JSON mode

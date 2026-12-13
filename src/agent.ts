@@ -414,6 +414,8 @@ function correctiveNudgeText(attemptNumber: number): string {
   );
 }
 
+const BACKGROUND_TOOLS = new Set(["run_command", "command_output", "stop_command"]);
+
 export class AgentSession {
   private messages: ChatMessage[] = [];
   private permissions: PermissionEngine;
@@ -1507,12 +1509,28 @@ export class AgentSession {
     attachments?: { images?: AttachedImage[]; textAttachments?: AttachedText[] }
   ): AsyncGenerator<AgentEvent> {
     for await (const event of this.runTaskBody(task, attachments)) {
+      // Tell the window which background commands run, after a call that can change that and before the task ends.
+      if (!this.opts.isHelper && ((event.type === "tool.result" && BACKGROUND_TOOLS.has(event.call.name)) || event.type === "done")) {
+        const snapshot = this.backgroundSnapshot();
+        if (snapshot) yield snapshot;
+      }
       if (event.type === "done" && !this.opts.isHelper && this.hooks.some((h) => h.event === "task_end")) {
         const notes = await runTaskEndHooks(this.hooks, { success: event.success, summary: event.summary ?? "" }, this.opts.workspaceRoot, { signal: this.abortController?.signal });
         for (const note of notes) yield { type: "status", message: `Your hook at the end of the task: ${note}` };
       }
       yield event;
     }
+  }
+
+  private lastBackgroundKey = "";
+
+  /** The background-commands reading for the window, or null when nothing changed since the last one (and nothing ever ran). */
+  private backgroundSnapshot(): AgentEvent | null {
+    const running = this.background.list().filter((c) => c.status === "running").map((c) => ({ id: c.id, command: c.command.slice(0, 120) }));
+    const key = running.map((c) => c.id).join(",");
+    if (key === this.lastBackgroundKey) return null;
+    this.lastBackgroundKey = key;
+    return { type: "background", running };
   }
 
   private async *runTaskBody(

@@ -140,6 +140,26 @@ console.log("\nIn a session:");
   await sleep(500);
   check("cancelling the session stops it", bg.list()[0]?.status === "stopped");
 
+  const badge = events.filter((e) => e.type === "background") as any[];
+  check("the window is told a command is running, once, right after it starts", badge.length >= 1 && badge[0].running.length === 1 && badge[0].running[0].id === "bg1" && badge.length === 1);
+  const after = await run(
+    new MockProvider([call("c1", "run_command", { command: SERVER, background: true }), call("c2", "stop_command", { id: "bg1" }), { turn: { type: "final", content: "Stopped." } }])
+  );
+  const seq = (after.events.filter((e) => e.type === "background") as any[]).map((e) => e.running.length);
+  check("after stop_command, the window is told that none run", seq.join() === "1,0");
+
+  // A command that ends by itself while the model is still working: the last reading, at the end of the task, says none run.
+  class SlowFinalProvider extends MockProvider {
+    private calls = 0;
+    override async chat(request: Parameters<MockProvider["chat"]>[0]) {
+      if (++this.calls === 2) await sleep(1500);
+      return super.chat(request);
+    }
+  }
+  const ended = await run(new SlowFinalProvider([call("c1", "run_command", { command: `node -e "setTimeout(function(){}, 300)"`, background: true }), { turn: { type: "final", content: "Started it." } }]));
+  const endedSeq = (ended.events.filter((e) => e.type === "background") as any[]).map((e) => e.running.length);
+  check("a command that ends by itself is cleared from the badge when the task ends", endedSeq.join() === "1,0");
+
   // A model that is not offered the option cannot start one, even if it asks.
   const plain = await run(new MockProvider([call("c1", "run_command", { command: `node -e "console.log('done')"`, background: true }), { turn: { type: "final", content: "ok" } }]), defaultToolRegistry(undefined, {}));
   const plainResult = (plain.events.find((e) => e.type === "tool.result") as any)?.result;
