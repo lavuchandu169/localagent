@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.228 — 2026-12-13
+
+- Keep unreadable settings files, and fail Mac releases that are not signed
+
 ## v0.1.0-beta.227 — 2026-12-13
 
 - Recognize more ways to ask what is in the open folder
