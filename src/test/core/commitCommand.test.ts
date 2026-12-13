@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { commitTask, shellQuote } from "../../commitCommand.js";
+import { commitCommands, commitTask, fallbackCommitMessage, sanitizeCommitMessage, shellQuote } from "../../commitCommand.js";
 import { resolveSlashCommand } from "../../slashCommands.js";
 
 let failures = 0;
@@ -107,6 +107,22 @@ try {
   failures++;
   console.error("  FAIL - crashed:", err);
 }
+
+console.log("\nThe model's message, made safe:");
+{
+  const m = sanitizeCommitMessage("```text\nAdd a login page; fix `rm -rf` $(whoami) \"x\" | cat > /etc/passwd & echo %PATH%\n\nIt was missing.\nSecond line.\n```");
+  check("code fences are dropped and only plain marks stay", m !== null && m[0] === "Add a login page; fix rm -rf (whoami) x cat / etc / passwd echo PATH" .replace("/ etc / passwd", "/etc/passwd") && m.slice(1).join("|") === "It was missing.|Second line.");
+  const all = (m ?? []).join("");
+  check("nothing a shell reads inside double quotes survives", !/[`$"\\|&<>%!^]/.test(all));
+  check("the subject is cut to 70 characters", (sanitizeCommitMessage("x".repeat(200))?.[0] ?? "").length === 70);
+  check("at most 6 body lines", (sanitizeCommitMessage(["s", ...Array.from({ length: 20 }, (_, i) => `line ${i}`)].join("\n"))?.length ?? 0) === 7);
+  check("a reply with nothing usable gives null", sanitizeCommitMessage("!!! ``` $$$ \n\n") === null && sanitizeCommitMessage("") === null);
+  check("letters in other languages are kept", sanitizeCommitMessage("Korrigiere Größe é")?.[0] === "Korrigiere Größe é");
+  check("the fallback names up to three files, else the count", fallbackCommitMessage(["src/a.ts", "b.md"])[0] === "Update a.ts, b.md" && fallbackCommitMessage(["a", "b", "c", "d"])[0] === "Update 4 files");
+  const [add, commit] = commitCommands(["a.txt", "src/b c.ts"], ["Fix it", "Why: x."]);
+  check("the two commands stage the listed files and commit with one -m per line", add === "git add -- 'a.txt' 'src/b c.ts'" && commit === 'git commit -m "Fix it" -m "Why: x."');
+}
+
 for (const d of dirs) await fs.rm(d, { recursive: true, force: true });
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

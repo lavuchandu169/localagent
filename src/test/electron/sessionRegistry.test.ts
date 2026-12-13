@@ -130,6 +130,70 @@ await (async () => {
     await fs.rm(repo, { recursive: true, force: true });
   }
   {
+    // /commit with an embedded model: the model writes only the message; the app cleans it and runs git add and git commit itself.
+    const make = async () => {
+      const repo = await fs.mkdtemp(path.join(os.tmpdir(), "localagent-commit-registry-"));
+      const git = (...a: string[]) => promisify(execFile)("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: repo });
+      await git("init", "-q");
+      await fs.writeFile(path.join(repo, "a.txt"), "one\n");
+      await fs.writeFile(path.join(repo, ".env"), "TOKEN=old\n");
+      await git("add", "-A");
+      await git("commit", "-q", "-m", "first");
+      await fs.writeFile(path.join(repo, "a.txt"), "two\n");
+      await fs.writeFile(path.join(repo, ".env"), "TOKEN=new\n");
+      await fs.writeFile(path.join(repo, "b.txt"), "new\n");
+      return { repo, git };
+    };
+    const message = "Fix the total; it `rm -rf` $(whoami) \"quoted\"\n\nIt divided by zero & crashed.";
+    {
+      const { repo, git } = await make();
+      const registry = createSessionRegistry(sessionsDir);
+      const provider = new MockProvider([{ turn: { type: "final", content: message } }]);
+      await startSession(registry, { workspaceRoot: repo, provider: { kind: "embedded", size: "qwen-coder-1.5b" }, mode: "ACCEPT_EDITS" }, { providerFactory: () => provider });
+      const sessionId = [...registry.sessions.keys()][0]!;
+      const events: AgentEvent[] = [];
+      await runTask(registry, sessionId, "/commit", (e) => {
+        events.push(e);
+        if (e.type === "permission.request" && e.decision === "ASK") setTimeout(() => respondPermission(registry, sessionId, e.call.id, true), 20);
+      });
+      const log = (await git("log", "--format=%s%n%b", "-1")).stdout;
+      const files = (await git("show", "--name-only", "--format=", "HEAD")).stdout.trim().split("\n").sort();
+      check("the app made the commit with the cleaned message", log.includes("Fix the total; it rm -rf (whoami) quoted") && log.includes("It divided by zero crashed."));
+      check("only the listed files were committed, never the protected one", files.join() === "a.txt,b.txt");
+      check("a shell character in the model's message did nothing", !log.includes("$(") && !log.includes("`") && !log.includes("&"));
+      check("each git command asked first, and the task ends once, as a success", events.filter((e) => e.type === "permission.request" && e.decision === "ASK").length === 2 && events.filter((e) => e.type === "done").length === 1 && events.some((e) => e.type === "done" && e.success && e.summary.startsWith("Committed:")));
+      check("the first request asked only for a message", JSON.stringify(provider.receivedRequests[0]?.messages ?? []).includes("Reply with the message only"));
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+    {
+      const { repo, git } = await make();
+      const registry = createSessionRegistry(sessionsDir);
+      await startSession(registry, { workspaceRoot: repo, provider: { kind: "embedded", size: "qwen-coder-1.5b" }, mode: "DEFAULT" }, { providerFactory: () => new MockProvider([{ turn: { type: "final", content: "Fix the total" } }]) });
+      const sessionId = [...registry.sessions.keys()][0]!;
+      const events: AgentEvent[] = [];
+      await runTask(registry, sessionId, "/commit", (e) => {
+        events.push(e);
+        if (e.type === "permission.request" && e.decision === "ASK") setTimeout(() => respondPermission(registry, sessionId, e.call.id, false), 20);
+      });
+      check("when you refuse the command, nothing is committed and the task says so", (await git("log", "--oneline")).stdout.trim().split("\n").length === 1 && events.some((e) => e.type === "done" && !e.success && e.summary.includes("No commit was made")));
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+    {
+      const { repo, git } = await make();
+      const registry = createSessionRegistry(sessionsDir);
+      await startSession(registry, { workspaceRoot: repo, provider: { kind: "embedded", size: "qwen-coder-1.5b" }, mode: "ACCEPT_EDITS" }, { providerFactory: () => new MockProvider([{ turn: { type: "final", content: "!!! ``` $$$" } }]) });
+      const sessionId = [...registry.sessions.keys()][0]!;
+      const events: AgentEvent[] = [];
+      await runTask(registry, sessionId, "/commit", (e) => {
+        events.push(e);
+        if (e.type === "permission.request" && e.decision === "ASK") setTimeout(() => respondPermission(registry, sessionId, e.call.id, true), 20);
+      });
+      const fallbackLog = (await git("log", "--format=%s", "-1")).stdout.trim();
+      check("a reply with no usable message gets a plain one that names the files, and says so", fallbackLog === "Update a.txt, b.txt" && events.some((e) => e.type === "status" && e.message.includes("plain one")));
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+  }
+  {
     const registry = createSessionRegistry(sessionsDir);
     const extraTool = {
       name: "mcp__github__ping",

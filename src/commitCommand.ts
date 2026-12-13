@@ -1,4 +1,6 @@
-import { readChanges, type ReviewResult } from "./reviewCommand.js";
+import { readChanges } from "./reviewCommand.js";
+
+export type CommitResult = { ok: true; task: string; /** The files to add, all plain names. */ files: string[]; /** The same changes, asking only for the message (for a model that cannot run the commands itself). */ messageTask: string } | { ok: false; message: string };
 
 /**
  * /commit: the app reads the uncommitted changes safely (the same way /review does) and asks the model to
@@ -14,7 +16,7 @@ export function shellQuote(name: string): string {
   return `'${name.replace(/'/g, `'\\''`)}'`;
 }
 
-export async function commitTask(workspaceRoot: string | null, hint = ""): Promise<ReviewResult> {
+export async function commitTask(workspaceRoot: string | null, hint = ""): Promise<CommitResult> {
   const changes = await readChanges(workspaceRoot, "commit");
   if (!changes.ok) return changes;
   const files = [...new Set([...changes.changed, ...changes.added])];
@@ -39,5 +41,47 @@ export async function commitTask(workspaceRoot: string | null, hint = ""): Promi
     '2. git commit -m "<your message>"',
     "Add only those files. Do not run git push. After the commit, say the first line of the message.",
   ].filter((part, i, all) => part !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
-  return { ok: true, task };
+  const messageTask = [
+    "These are the uncommitted changes in the project:",
+    "",
+    "```diff",
+    changes.diff.trimEnd(),
+    "```",
+    changes.cut,
+    "",
+    `Write a commit message for these changes: a first line of at most 70 characters in the imperative ("Add ...", "Fix ..."), then if needed a blank line and a short body that says why.${hint ? ` Hint from the user: ${hint}.` : ""} Reply with the message only, as plain text, with no code block.`,
+  ].filter((part, i, all) => part !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
+  return { ok: true, task, files, messageTask };
+}
+
+const MAX_BODY_LINES = 6;
+
+/**
+ * Makes the model's reply safe to put inside double quotes on a command line, in sh and in cmd.exe alike:
+ * only letters, digits, spaces and a few marks are kept, anything else becomes a space. Returns the lines
+ * of the message (the first line is the subject), or null when nothing usable is left.
+ */
+export function sanitizeCommitMessage(raw: string): string[] | null {
+  const lines = raw
+    .replace(/```[a-z]*/gi, "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/[^\p{L}\p{N} .,:;()/_'+=#@-]/gu, " ").replace(/\s+/g, " ").trim())
+    .filter((l, i, all) => l !== "" || i < all.length);
+  const nonEmpty = lines.filter((l) => l !== "");
+  if (nonEmpty.length === 0) return null;
+  const subject = nonEmpty[0]!.slice(0, 70).trim();
+  const body = nonEmpty.slice(1, 1 + MAX_BODY_LINES).map((l) => l.slice(0, 200));
+  return subject ? [subject, ...body] : null;
+}
+
+/** The two commands that stage exactly these files and commit them with this message. The file names were checked by commitTask. */
+export function commitCommands(files: string[], messageLines: string[]): [string, string] {
+  return [`git add -- ${files.map(shellQuote).join(" ")}`, `git commit ${messageLines.map((l) => `-m "${l}"`).join(" ")}`];
+}
+
+/** A plain message for when the model gave nothing usable: it names the files, and says nothing about why. */
+export function fallbackCommitMessage(files: string[]): string[] {
+  const names = files.slice(0, 3).map((f) => f.split("/").pop() ?? f);
+  const subject = files.length <= 3 ? `Update ${names.join(", ")}` : `Update ${files.length} files`;
+  return [subject.slice(0, 70)];
 }

@@ -1522,6 +1522,19 @@ export class AgentSession {
     }
   }
 
+  private appCommandCounter = 0;
+
+  /**
+   * Runs one command that the APP chose (not the model), through the same permission check, approval prompt, hooks and
+   * history as a command the model asks for. Used by /commit for a model that cannot reliably run the commands itself.
+   */
+  async *runCommandForApp(command: string): AsyncGenerator<AgentEvent> {
+    const call: ToolCall = { id: `app_cmd_${++this.appCommandCounter}`, name: "run_command", arguments: { command } };
+    this.abortController ??= new AbortController();
+    this.messages.push({ role: "assistant", content: "", tool_calls: [call] });
+    yield* this.executeToolCall(call);
+  }
+
   private lastBackgroundKey = "";
 
   /** The background-commands reading for the window, or null when nothing changed since the last one (and nothing ever ran). */
