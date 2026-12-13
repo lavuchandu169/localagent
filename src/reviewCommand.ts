@@ -15,7 +15,7 @@ const run = promisify(execFile);
 const MAX_DIFF_CHARS = 30_000;
 const MAX_FILES = 200;
 const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "diff.external=", "--no-optional-locks", "--literal-pathspecs"];
-const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 export async function git(root: string, args: string[], flags: string[] = []): Promise<string> {
   const { stdout } = await run("git", [...GIT_SAFE, ...flags, ...args], { cwd: root, timeout: 15_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" } });
