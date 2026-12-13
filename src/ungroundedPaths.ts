@@ -55,7 +55,7 @@ export function asksAboutProject(task: string, workspaceRoot?: string): boolean 
   const t = task.trim();
   if (t.length > 200) return false;
   if (/\b[\w-]+\.[a-z]{1,5}\b/i.test(t.replace(/\b(?:e\.g|i\.e)\./gi, ""))) return false; // about one named file
-  const describe = /\b(?:what\s+(?:is|are|does)\s+(?:it|this|that|those|these|my|the)\b|what\s+(?:it|this|that)\s+(?:is|does)\b|tell\s+me\s+about\b|describe\b|explain\b|overview\b|summar(?:y|ize|ise)\b|detail(?:s|ed)?\b|about\s+(?:my|the|this)\s+(?:project|app|workspace|folder|code|repo))/i;
+  const describe = /\b(?:what\s+(?:is|are|does)\s+(?:it|this|that|those|these|my|the)\b|what\s+(?:it|this|that)\s+(?:is|does)\b|tell\s+me\s+about\b|describe\b|explain\b|overview\b|summar(?:y|ize|ise)\b|detail(?:s|ed)?\b|(?:scan|explore|analy[sz]e|inspect|investigate|go\s+through|look\s+(?:at|through))\s+(?:\w+\s+){0,2}?(?:entire|entair|whole|all|my|the|this)\b|brief\b|about\s+(?:my|the|this)\s+(?:project|app|workspace|folder|code|repo))/i;
   const place = /\b(?:project|workspace|folder|director(?:y|ies)|repo|repository|codebase|code\s?base|app|application|files)\b/i;
   return describe.test(t) && (place.test(t) || asksWhatIsInFolder(t, workspaceRoot));
 }

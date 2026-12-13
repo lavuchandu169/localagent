@@ -178,15 +178,19 @@ export function emptyReplyNudge(task: string): string {
  * result, before and after the content, and counted a third of a file
  * as the whole.
  */
-export function partialReadReminder(relPath: string, result: { truncated?: boolean; output?: any }): string | null {
+export function partialReadReminder(relPath: string, result: { truncated?: boolean; output?: any }, task?: string): string | null {
   const output = result.output;
   if (!result.truncated || !output || typeof output.endLine !== "number" || typeof output.totalLines !== "number") return null;
   const whole = output.wholeFile && typeof output.wholeFile.functions === "number" && typeof output.wholeFile.classes === "number" ? output.wholeFile : null;
+  // A task that asks to change the file is not a counting question: a real 3B model, asked to improve app.py, answered with the counts.
+  const changes = task !== undefined && taskImpliesCreation(task);
+  const counts = task === undefined || /\bhow\s+many\b|\bcount\b|\bnumber\s+of\b/i.test(task);
   return (
     `${APP_NOTE_PREFIX} You have lines ${output.startLine ?? 1} to ${output.endLine} of ${relPath}, which has ${output.totalLines} lines. ` +
-    (whole ? `The app counted the whole file: it has ${whole.functions} function definitions and ${whole.classes} class definitions. Give these numbers when you are asked how many there are; do not count the part you see. ` : "") +
-    "If the request can be answered from this part or from these numbers, answer it. " +
-    `If it needs more of the file, call read_file yourself with offset ${output.endLine + 1} for the next part: do not ask the user to do that.`
+    (whole && counts ? `The app counted the whole file: it has ${whole.functions} function definitions and ${whole.classes} class definitions. Give these numbers when you are asked how many there are; do not count the part you see. ` : "") +
+    (changes
+      ? `The request is to change the file: do it with edit_file, using the lines you have. If you need another part first, call read_file with offset ${output.endLine + 1}. If the request is too vague to act on, ask the user one short question about what to improve.`
+      : "If the request can be answered from this part or from these numbers, answer it. " + `If it needs more of the file, call read_file yourself with offset ${output.endLine + 1} for the next part: do not ask the user to do that.`)
   );
 }
 
@@ -208,6 +212,21 @@ export function refusesFileAccess(content: string): boolean {
   const head = content.trim().slice(0, 400);
   return /\b(?:i\s+(?:do\s?n['’]?t|do\s+not|can\s?not|can['’]?t|am\s+(?:not\s+able|unable)\s+to)\s+(?:have\s+)?(?:direct\s+)?(?:access|browse|view|see|read|list)|i\s+(?:have|has)\s+no\s+access|no\s+access)\b[^.!?\n]{0,60}\b(?:file\s?system|director(?:y|ies)|folders?|files|machine|computer|drive|local)\b/i.test(head);
 }
+
+/**
+ * True when a short reply opens by saying the model cannot do the thing ("I'm sorry, but I can't scan the entire workspace",
+ * "I can't create or modify files", "I can't help with that"). Seen with real small models before they had tried any tool: they
+ * have the tools, and once one such refusal is in the conversation they keep repeating it. Only the start of a short reply counts.
+ */
+export function refusesCapability(content: string): boolean {
+  const head = content.trim();
+  if (head.length > 500) return false;
+  return /^\W*(?:(?:i['’]?m\s+sorry|sorry|i\s+apologi[sz]e|unfortunately)\W+)?(?:but\s+)?i\s*(?:can\s?not|can['’]?t|am\s+(?:not\s+able|unable)\s+to|['’]?m\s+(?:not\s+able|unable)\s+to)\s+(?:\w+\s+){0,2}?(?:scan|search|browse|create|write|make|modify|edit|change|update|improve|delete|remove|run|execute|help|assist|access|read|list|open|save|do)\b/i.test(head);
+}
+
+/** Sent once, when the model said it cannot do what was asked before it tried any tool. */
+export const CAPABILITY_NUDGE =
+  "That is not right: you can do this with your tools. list_directory, find_files and read_file look at files and folders; edit_file creates or changes a file; run_command runs a command. Call the tool that does what the user asked now, then answer from the result. Only if the request is something you must not do, say so in one sentence and say why.";
 
 /** Sent once, when the model refused to look before it tried a tool. */
 export const NO_ACCESS_NUDGE =
@@ -250,7 +269,7 @@ const UNGROUNDED_ANSWER_PLACEHOLDER = "(I answered from memory, without reading 
 /** How often one task may send an answer back for naming files that do not exist. */
 const MAX_UNGROUNDED_NUDGES = 2;
 /** A whole-file write that keeps under this share of a file of at least this many characters is refused. */
-const WIPE_RATIO = 0.4;
+const WIPE_RATIO = 0.55; // a real 3B model asked for "better logic" rewrote a 7.8 KB app.py as 4.1 KB (53%): it had dropped about half the routes
 const WIPE_MIN_CHARS = 2000;
 /** A task with steps or listed files is sent back while the model makes progress between nudges; it gives up after this many nudges that change nothing new, or this many in all. */
 const MAX_UNFINISHED_STALLS = 1;
@@ -1168,7 +1187,7 @@ export class AgentSession {
         name: "read_file",
         content: toolResultText(result, this.resultBudgetChars()),
       });
-      const partial = partialReadReminder(relPath, result);
+      const partial = partialReadReminder(relPath, result, task);
       if (partial) this.messages.push({ role: "user", content: partial });
     }
   }
@@ -2106,11 +2125,12 @@ export class AgentSession {
 
     // "I can't access your files" before any tool was tried: the model has file tools, so it
     // is sent back once to use them. After a tool call the refusal may be true, so it is left.
-    if (this.noAccessNudgesThisTask < 1 && this.modelToolCallsThisTask === 0 && this.opts.hasWorkspace !== false && refusesFileAccess(turn.content)) {
+    const refusedAccess = refusesFileAccess(turn.content);
+    if (this.noAccessNudgesThisTask < 1 && this.modelToolCallsThisTask === 0 && this.opts.hasWorkspace !== false && (refusedAccess || (this.permissions.getMode() !== "PLAN" && refusesCapability(turn.content)))) {
       this.noAccessNudgesThisTask++;
       this.messages.push({ role: "assistant", content: turn.content });
-      this.messages.push({ role: "user", content: NO_ACCESS_NUDGE + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
-      yield { type: "status", message: "The model said it cannot reach your files, but it has file tools and has not tried them. Asking it to look." };
+      this.messages.push({ role: "user", content: (refusedAccess ? NO_ACCESS_NUDGE : CAPABILITY_NUDGE) + (this.opts.provider.recoversTextToolCalls === true ? ANY_TOOL_TEXT_FORM : "") });
+      yield { type: "status", message: refusedAccess ? "The model said it cannot reach your files, but it has file tools and has not tried them. Asking it to look." : "The model said it cannot do this, but it has the tools and has not tried them. Asking it to try." };
       this.turn++;
       this.state = "THINKING";
       return "next-turn";
