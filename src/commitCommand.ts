@@ -14,8 +14,12 @@ const MAX_COMMIT_FILES = 40;
 /** No example message here on purpose: the smallest model copied the example word for word. */
 export const COMMIT_SYSTEM_PROMPT = "You write git commit messages. Reply with the commit message only: a first line of at most 70 characters in the imperative mood, then, only if needed, a blank line and one or two short sentences that say why. No quotes, no code block, no explanations.";
 
-/** A file name made safe for a shell command line: single quotes, with any single quote inside closed and escaped. */
+/**
+ * A file name for a command line. A plain name (letters, digits and . _ / @ + = , -) needs no quotes, and single quotes would
+ * break it in cmd.exe, which does not read them. Only a name with a space is quoted, and commitTask allows a space only off Windows.
+ */
 export function shellQuote(name: string): string {
+  if (/^[\p{L}\p{N}._/@+=,-]+$/u.test(name)) return name;
   return `'${name.replace(/'/g, `'\\''`)}'`;
 }
 

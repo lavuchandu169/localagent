@@ -23,7 +23,7 @@ const make = async () => {
 
 console.log("/commit:");
 try {
-  check("a file name with a quote is made safe for the shell", shellQuote("it's.txt") === `'it'\\''s.txt'` && shellQuote("a b.txt") === "'a b.txt'");
+  check("a plain name is left as it is (single quotes would break cmd.exe); a name with a space is quoted", shellQuote("src/a-b_c.ts") === "src/a-b_c.ts" && shellQuote("a b.txt") === "'a b.txt'" && shellQuote("it's.txt") === `'it'\\''s.txt'`);
   check("no folder: it says to open one", !(await commitTask(null)).ok);
 
   const root = await make();
@@ -39,7 +39,7 @@ try {
   await fs.writeFile(path.join(root, ".env"), "TOKEN=sk-live-0123456789abcdefghijklmnop\n");
   await fs.writeFile(path.join(root, "new-file.txt"), "x\n");
   const r = await commitTask(root, "mention the fix");
-  check("the task holds the diff, the file list, the push ban and the hint", r.ok && r.task.includes("print(2)") && r.task.includes("git add -- 'app.py' 'new-file.txt'") && r.task.includes("Do not run git push") && r.task.includes("mention the fix"));
+  check("the task holds the diff, the file list, the push ban and the hint", r.ok && r.task.includes("print(2)") && r.task.includes("git add -- app.py new-file.txt") && r.task.includes("Do not run git push") && r.task.includes("mention the fix"));
   check("protected files and secrets are never listed or sent", r.ok && !r.task.includes(".env") && !r.task.includes("sk-live"));
   check("the request is last", r.ok && r.task.trimEnd().split("\n").pop()!.startsWith("Add only those files"));
 
@@ -90,7 +90,7 @@ try {
   await fs.mkdir(path.join(okName, "src"));
   await fs.writeFile(path.join(okName, "src", "my-file_v2.test.ts"), "x\n");
   const okRes = await commitTask(okName);
-  check("a normal name with a folder, dash and dots is accepted", okRes.ok && okRes.task.includes("'src/my-file_v2.test.ts'"));
+  check("a normal name with a folder, dash and dots is accepted", okRes.ok && okRes.task.includes("git add -- src/my-file_v2.test.ts"));
 
   const viaSlash = await resolveSlashCommand("/commit", undefined, undefined, root);
   check("/commit resolves to a task named commit", viaSlash.kind === "task" && viaSlash.command === "commit");
@@ -122,7 +122,7 @@ console.log("\nThe model's message, made safe:");
   check("letters in other languages are kept", sanitizeCommitMessage("Korrigiere Größe é")?.[0] === "Korrigiere Größe é");
   check("the fallback names up to three files, else the count", fallbackCommitMessage(["src/a.ts", "b.md"])[0] === "Update a.ts, b.md" && fallbackCommitMessage(["a", "b", "c", "d"])[0] === "Update 4 files");
   const [add, commit] = commitCommands(["a.txt", "src/b c.ts"], ["Fix it", "Why: x."]);
-  check("the two commands stage the listed files and commit with one -m per line", add === "git add -- 'a.txt' 'src/b c.ts'" && commit === 'git commit -m "Fix it" -m "Why: x."');
+  check("the two commands stage the listed files and commit with one -m per line", add === "git add -- a.txt 'src/b c.ts'" && commit === 'git commit -m "Fix it" -m "Why: x."');
 }
 
 for (const d of dirs) await fs.rm(d, { recursive: true, force: true });
