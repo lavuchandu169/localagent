@@ -1,4 +1,5 @@
 // Core shared types — kept provider/IDE agnostic (Section 4, 70).
+import type { BackgroundCommands } from "./backgroundCommands.js";
 import type { Change } from "diff";
 
 export type PermissionLevel = "READ" | "WRITE" | "EXECUTE" | "NETWORK" | "DANGEROUS";
@@ -42,6 +43,8 @@ export interface ToolContext {
   memoryDir?: string;
   /** False when the session has no chosen workspace folder: notes then go to the user group. */
   hasWorkspace?: boolean;
+  /** The session's background commands (see backgroundCommands.ts). Only the background variant of run_command and the command_output and stop_command tools use it. */
+  background?: BackgroundCommands;
   /** Runs a read-only helper with a fresh context and returns its final answer. Provided by AgentSession; only delegate_task uses it. */
   runSubagent?: (task: string, role?: string, options?: { write?: boolean }) => Promise<{ ok: true; text: string; toolCalls: number; changedFiles?: string[] } | { ok: false; error: string }>;
 }

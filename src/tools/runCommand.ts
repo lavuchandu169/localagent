@@ -6,6 +6,8 @@ import { prepareGitPushCommand } from "../electron/githubPushAuth.js";
 interface Input {
   command: string;
   timeoutMs?: number;
+  /** Only in the background variant of the tool (see makeRunCommandTool). */
+  background?: boolean;
 }
 
 interface CommandResult {
@@ -77,7 +79,7 @@ function appendCapped(current: string, chunk: string): string {
  * concept — `taskkill /t` (kill the tree) is Node's own documented
  * recommendation there.
  */
-function killProcessTree(proc: ChildProcess, signal: NodeJS.Signals = "SIGTERM"): void {
+export function killProcessTree(proc: ChildProcess, signal: NodeJS.Signals = "SIGTERM"): void {
   if (process.platform === "win32") {
     // taskkill has no concept of signals — /f (force) is the only
     // escalation available, used identically whichever signal was asked
@@ -94,20 +96,38 @@ function killProcessTree(proc: ChildProcess, signal: NodeJS.Signals = "SIGTERM")
   }
 }
 
-export const runCommandTool: Tool<Input, CommandResult> = {
+/**
+ * `allowBackground` adds a `background` option for a command that keeps running (a dev server, a
+ * watcher). It is off for small local models: an extra option they do not need makes them start
+ * servers they never read from. The permission rules are the same either way, because the command
+ * text is what the rules check.
+ */
+export function makeRunCommandTool(allowBackground: boolean): Tool<Input, CommandResult | { id: string; status: string; note: string }> {
+  return {
   name: "run_command",
-  description: "Run a shell command in the workspace root. Subject to permission approval.",
+  description: allowBackground
+    ? "Run a shell command in the workspace root. Subject to permission approval. For a command that keeps running (a dev server, a file watcher), set background to true: it returns an id at once, and you read its output with command_output and end it with stop_command."
+    : "Run a shell command in the workspace root. Subject to permission approval.",
   permission: "EXECUTE",
   inputSchema: {
     type: "object",
     properties: {
       command: { type: "string" },
       timeoutMs: { type: "number", description: "Optional timeout, default 30000ms, capped at 600000ms (10 minutes)" },
+      ...(allowBackground ? { background: { type: "boolean", description: "true to keep the command running while you do other work. Only for servers and watchers; a command that ends by itself should not use it." } } : {}),
     },
     required: ["command"],
   },
   async execute(input, ctx: ToolContext) {
     const start = Date.now();
+    if (allowBackground && input.background === true) {
+      if (!ctx.background) return { ok: false, output: null, error: "Background commands are not available here. Run the command without background." };
+      const prepared = await prepareGitPushCommand(input.command, ctx.workspaceRoot, ctx.getGithubToken ?? (async () => null));
+      if (prepared.kind !== "unchanged") return { ok: false, output: null, error: "A git push cannot run in the background. Run it without background." };
+      const started = ctx.background.start(input.command, ctx.workspaceRoot);
+      if (!started.ok) return { ok: false, output: null, error: started.error };
+      return { ok: true, output: { id: started.id, status: "running", note: `Started in the background as ${started.id}. Read its output with command_output and end it with stop_command.` } };
+    }
     const prepared = await prepareGitPushCommand(input.command, ctx.workspaceRoot, ctx.getGithubToken ?? (async () => null));
     if (prepared.kind === "blocked") {
       return { ok: false, output: null, error: prepared.reason };
@@ -206,4 +226,8 @@ export const runCommandTool: Tool<Input, CommandResult> = {
       });
     });
   },
-};
+  };
+}
+
+export const runCommandTool = makeRunCommandTool(false);
+export const runCommandBackgroundTool = makeRunCommandTool(true);

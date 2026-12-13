@@ -60,6 +60,7 @@ import { namedFiles, unfinishedFiles, unfinishedFilesNudge, unfinishedSteps, unf
 import { withMemoryNotes } from "./memory.js";
 import { loadAgentRoles, roleListText, roleSystemPrompt } from "./agentRoles.js";
 import { buildRepoMap } from "./repoMap.js";
+import { BackgroundCommands } from "./backgroundCommands.js";
 import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, asksWhatIsInFolder, asksAboutProject, overviewFilesIn, ungroundedWarning } from "./ungroundedPaths.js";
 
 export interface AgentSessionOptions {
@@ -893,6 +894,8 @@ export class AgentSession {
 
   /** The user's hooks for the task that is running. Reloaded at the start of each task. */
   private hooks: Hook[] = [];
+  /** Commands this session started with run_command's background option. They outlive a task and end when the session is cancelled or the app quits. */
+  private readonly background = new BackgroundCommands();
 
   private allowedCommands = new Set<string>();
 
@@ -955,6 +958,7 @@ export class AgentSession {
   cancel() {
     this.cancelled = true;
     this.abortController?.abort();
+    this.background.stopAll();
   }
 
   /** Stops only the CURRENTLY RUNNING task — see the stopRequested field's own doc comment for how this differs from cancel(). No-op if nothing is running (abortController is null between tasks); the caller (sessionRegistry.ts's stopTask) checks entry.inFlightOperation's kind itself before ever reaching this, but a redundant call here is harmless either way. */
@@ -1923,6 +1927,7 @@ export class AgentSession {
       memoryDir: this.opts.memoryDir,
       hasWorkspace: this.hasChosenWorkspace(),
       runSubagent: (task, role, options) => this.runSubagent(task, role, options),
+      background: this.background,
       log: (msg) => {
         /* forwarded via tool.result event below */
         void msg;
