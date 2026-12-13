@@ -59,7 +59,7 @@ import { applyOldStringReplace, repairDoubleEscapedNewlines } from "./editResolu
 import { namedFiles, unfinishedFiles, unfinishedFilesNudge, unfinishedSteps, unfinishedStepsNudge } from "./taskSteps.js";
 import { withMemoryNotes } from "./memory.js";
 import { loadAgentRoles, roleListText, roleSystemPrompt } from "./agentRoles.js";
-import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, asksWhatIsInFolder, ungroundedWarning } from "./ungroundedPaths.js";
+import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, asksWhatIsInFolder, asksAboutProject, overviewFilesIn, ungroundedWarning } from "./ungroundedPaths.js";
 
 export interface AgentSessionOptions {
   workspaceRoot: string;
@@ -1169,7 +1169,8 @@ export class AgentSession {
    * asking the user for the path, or by saying they cannot see the files, without trying the tool.
    */
   private async *autoListFolder(task: string): AsyncGenerator<AgentEvent> {
-    if (this.opts.hasWorkspace === false || !asksWhatIsInFolder(task, this.opts.workspaceRoot)) return;
+    const describes = asksAboutProject(task, this.opts.workspaceRoot);
+    if (this.opts.hasWorkspace === false || !(describes || asksWhatIsInFolder(task, this.opts.workspaceRoot))) return;
     const tool = this.opts.tools.get("list_directory");
     if (!tool) return;
     const call: ToolCall = { id: "auto_list_directory", name: "list_directory", arguments: { path: "." } };
@@ -1187,6 +1188,32 @@ export class AgentSession {
     this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
     this.messages.push({ role: "assistant", content: "", tool_calls: [call] });
     this.messages.push({ role: "tool", tool_call_id: call.id, name: "list_directory", content: toolResultText(result, this.resultBudgetChars()) });
+    if (describes) yield* this.autoReadOverviewFiles(Array.isArray(result.output?.entries) ? result.output.entries : []);
+  }
+
+  /** The README and a manifest or main file, so a "what is this project" answer comes from content and not from a bare list of names. */
+  private async *autoReadOverviewFiles(entries: string[]): AsyncGenerator<AgentEvent> {
+    const tool = this.opts.tools.get("read_file");
+    if (!tool) return;
+    for (const relPath of overviewFilesIn(entries)) {
+      if (this.readPaths.has(relPath)) continue;
+      const call: ToolCall = { id: `auto_${relPath}`, name: "read_file", arguments: { path: relPath } };
+      const hookVerdict = await runBeforeHooks(this.hooks, call, this.opts.workspaceRoot, { signal: this.abortController?.signal });
+      if (hookVerdict.blocked) {
+        yield { type: "status", message: `Your hook blocked read_file: ${hookVerdict.message}` };
+        continue;
+      }
+      // A protected or unreadable file fails inside the tool, as for any other read.
+      const result = await tool.execute(call.arguments, { workspaceRoot: this.opts.workspaceRoot, maxResultChars: Math.floor(this.resultBudgetChars() / 2), log: () => {} });
+      if (!result.ok) continue;
+      this.readPaths.add(relPath);
+      yield { type: "permission.request", call, decision: "ALLOW" };
+      yield { type: "tool.start", call };
+      yield { type: "tool.result", call, result };
+      this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
+      this.messages.push({ role: "assistant", content: "", tool_calls: [call] });
+      this.messages.push({ role: "tool", tool_call_id: call.id, name: "read_file", content: toolResultText(result, this.resultBudgetChars()) });
+    }
   }
 
   /** Final-review finding I1: the old `.slice(0, 6000)` truncated the

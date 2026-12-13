@@ -44,6 +44,40 @@ export function asksWhatIsInFolder(task: string, workspaceRoot?: string): boolea
   return false;
 }
 
+/**
+ * True when the task asks what the open project IS or DOES, not just what is in it:
+ * "tell me what it is with detailed information", "what are those files", "describe my project".
+ * A list of file names does not answer that question. A 3B model printed the list again,
+ * three times in a row. The app reads the README and the main file so the model has
+ * something real to describe.
+ */
+export function asksAboutProject(task: string, workspaceRoot?: string): boolean {
+  const t = task.trim();
+  if (t.length > 200) return false;
+  if (/\b[\w-]+\.[a-z]{1,5}\b/i.test(t.replace(/\b(?:e\.g|i\.e)\./gi, ""))) return false; // about one named file
+  const describe = /\b(?:what\s+(?:is|are|does)\s+(?:it|this|that|those|these|my|the)\b|what\s+(?:it|this|that)\s+(?:is|does)\b|tell\s+me\s+about\b|describe\b|explain\b|overview\b|summar(?:y|ize|ise)\b|detail(?:s|ed)?\b|about\s+(?:my|the|this)\s+(?:project|app|workspace|folder|code|repo))/i;
+  const place = /\b(?:project|workspace|folder|director(?:y|ies)|repo|repository|codebase|code\s?base|app|application|files)\b/i;
+  return describe.test(t) && (place.test(t) || asksWhatIsInFolder(t, workspaceRoot));
+}
+
+const OVERVIEW_FILES = ["readme.md", "readme", "readme.txt", "package.json", "pyproject.toml", "requirements.txt", "cargo.toml", "go.mod", "app.py", "main.py", "index.js", "server.js", "main.go", "main.rs"];
+
+/**
+ * The files worth reading to describe a project, from a folder listing: the README first,
+ * then a manifest or the main file. Only top-level names, at most `max`, in a fixed order.
+ */
+export function overviewFilesIn(entries: string[], max = 3): string[] {
+  const top = new Map<string, string>();
+  for (const e of entries) if (!e.includes("/")) top.set(e.toLowerCase(), e);
+  const found: string[] = [];
+  for (const name of OVERVIEW_FILES) {
+    const real = top.get(name);
+    if (real && !found.includes(real)) found.push(real);
+    if (found.length >= max) break;
+  }
+  return found;
+}
+
 /** The file paths a reply names (a folder, a file name and an extension), each once, in order. With `bareNames`, file names with no folder are included too. */
 export function pathsNamedIn(text: string, options: { bareNames?: boolean } = {}): string[] {
   const found: string[] = [];

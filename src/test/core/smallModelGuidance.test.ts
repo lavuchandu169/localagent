@@ -3,7 +3,7 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import { importCandidates, isTestFile } from "../../testImports.js";
 import { AgentSession, emptyReplyNudge, announcesActionWithoutDoingIt, endsWithUnrunToolCall, partialReadReminder, ANNOUNCED_ACTION_NUDGE, refusesFileAccess } from "../../agent.js";
-import { asksWhatIsInFolder } from "../../ungroundedPaths.js";
+import { asksWhatIsInFolder, asksAboutProject, overviewFilesIn } from "../../ungroundedPaths.js";
 import { defaultToolRegistry } from "../../toolRegistry.js";
 import { MockProvider } from "../../providers/mockProvider.js";
 import type { AgentEvent, ChatResponse } from "../../types.js";
@@ -92,6 +92,16 @@ console.log("\nrefusesFileAccess (a real 7B model said this and never called a t
   check("an answer, an offer or a different refusal is not matched", !no.some(refusesFileAccess));
 }
 
+console.log("\nasksAboutProject:");
+{
+  const yes = ["can you see all the files of my project and tell me what it is with detailed information p/s", "tell me what are those files in my workspace", "describe this project", "tell me about my project", "explain my app", "give me an overview of the codebase", "what does this project do"];
+  check("questions about what the project is are matched", yes.every((t) => asksAboutProject(t)));
+  const no = ["hello", "write me a quick sort in python", "what's in app.py", "explain binary search with a short python example", "tell me about yourself", "fix the bug in my project", "x".repeat(250)];
+  check("other tasks are not matched", !no.some((t) => asksAboutProject(t)));
+  check("overview files are the README first, top level only, at most three", JSON.stringify(overviewFilesIn(["src/app.py", "app.py", "README.md", "package.json", "main.py", "static/css/a.css"])) === JSON.stringify(["README.md", "package.json", "app.py"]));
+  check("a folder with none of them gives none", overviewFilesIn(["a.txt", "docs/readme.md"]).length === 0);
+}
+
 console.log("\nasksWhatIsInFolder:");
 {
   const yes = ["ok what's in my project folder", "can see what's in my workspace p/s", "what is in this directory?", "list the files in the project", "show me the project structure", "what files are here", "tell me what's inside the folder"];
@@ -128,6 +138,8 @@ try {
   await fs.writeFile(path.join(root, "src", "third.js"), "module.exports = {};\n");
   await fs.writeFile(path.join(root, "test", "math.test.js"), 'const { sum } = require("../src/math.js");\nrequire("../src/extra");\nrequire("../src/more.js");\nrequire("../src/third.js");\nrequire("../src/missing.js");\n');
   await fs.writeFile(path.join(root, "package.json"), '{ "scripts": { "test": "exit 1" } }');
+  await fs.writeFile(path.join(root, "README.md"), "# Tiny Calculator\nA small library that adds numbers. Used to check project overviews.\n");
+  await fs.writeFile(path.join(root, ".env"), "SECRET_TOKEN=do-not-read\n");
 
   const session = (script: ChatResponse[], extra: Record<string, unknown> = {}) => {
     const provider = new MockProvider(script);
@@ -154,6 +166,28 @@ try {
     const { session: s } = session([final("ok")]);
     const read = reads(await collect(s, "Explain src/math.js to me."));
     check("a task that names a source file reads only that file", JSON.stringify(read) === JSON.stringify(["src/math.js"]));
+  }
+
+  console.log("\nA question about what the project is:");
+  {
+    const { session: s } = session([final("It is a tiny calculator library.")]);
+    const events = await collect(s, "can you see all the files of my project and tell me what it is with detailed information");
+    const read = reads(events);
+    check("the README and the manifest are read before the model's first turn", read.includes("README.md") && read.includes("package.json"));
+    check("the model has the README text", s.getMessages().some((m) => m.role === "tool" && m.content.includes("Tiny Calculator")));
+    check("the folder is still listed first", events.find((e) => e.type === "tool.start")?.type === "tool.start" && (events.find((e) => e.type === "tool.start") as any).call.name === "list_directory");
+    check("a protected file is never read", !read.includes(".env") && !s.getMessages().some((m) => m.content.includes("do-not-read")));
+  }
+  {
+    const { session: s } = session([final("The folder has src and test.")]);
+    const events = await collect(s, "ok what's in my project folder");
+    check("a plain folder question reads no files", reads(events).length === 0);
+  }
+  {
+    const provider = new MockProvider([final("x")]);
+    const s = new AgentSession({ workspaceRoot: root, model: "mock", provider, tools: defaultToolRegistry(), permissionMode: "AUTO_SAFE", hasWorkspace: false, onApprovalNeeded: async () => ({ approved: true }) });
+    const events = await collect(s, "tell me about my project");
+    check("with no folder open nothing is listed or read", !events.some((e) => e.type === "tool.start"));
   }
 
   console.log("\nA question about what the open folder holds:");
