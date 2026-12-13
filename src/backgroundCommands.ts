@@ -11,6 +11,7 @@ import { killProcessTree } from "./tools/runCommand.js";
  */
 
 const MAX_RUNNING = 3;
+const HOLD_BACK_CHARS = 512;
 const BUFFER_CHARS = 200_000;
 const DEFAULT_SHOWN_CHARS = 8000;
 const MAX_LIFETIME_MS = 60 * 60 * 1000;
@@ -140,17 +141,29 @@ export class BackgroundCommands {
       });
     }
     const dropped = Math.max(0, entry.total - entry.buffer.length - entry.readFrom);
-    const available = entry.buffer.slice(Math.max(0, entry.readFrom - (entry.total - entry.buffer.length)));
+    let available = entry.buffer.slice(Math.max(0, entry.readFrom - (entry.total - entry.buffer.length)));
+    // While the command runs, keep a short unfinished last line back until its end arrives,
+    // so a secret split between two reads is never shown in pieces that redaction cannot match.
+    let heldBack = 0;
+    if (entry.status === "running") {
+      const partial = available.length - (available.lastIndexOf("\n") + 1);
+      if (partial > 0 && partial <= HOLD_BACK_CHARS) {
+        heldBack = partial;
+        available = available.slice(0, available.length - partial);
+      }
+    }
     const limit = Math.max(500, options.maxChars ?? DEFAULT_SHOWN_CHARS);
-    const shown = available.length > limit ? available.slice(available.length - limit) : available;
-    entry.readFrom = entry.total;
+    // Redact the whole new text first, then cut it, so a cut never splits a secret before redaction.
+    const redacted = redactSecrets(available);
+    const shown = redacted.length > limit ? redacted.slice(redacted.length - limit) : redacted;
+    entry.readFrom = entry.total - heldBack;
     return {
       id: entry.id,
       command: entry.command,
       status: entry.status,
       exitCode: entry.exitCode,
-      output: redactSecrets(shown),
-      notShown: dropped + (available.length - shown.length),
+      output: shown,
+      notShown: dropped + (redacted.length - shown.length),
       runningForMs: Date.now() - entry.startedAt,
     };
   }

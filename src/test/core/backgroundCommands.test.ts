@@ -91,6 +91,17 @@ console.log("BackgroundCommands:");
   bg.stopAll();
 }
 {
+  // A secret printed in two pieces must not be shown in two unredacted pieces.
+  const bg = new BackgroundCommands();
+  bg.start(`node -e "process.stdout.write('token sk-ant-api03-abcdefghij'); setTimeout(function(){ console.log('klmnopqrstuvwxyz0123456789'); }, 700); setInterval(function(){}, 1000)"`, cwd);
+  await sleep(300);
+  const a = await bg.read("bg1");
+  const b = await bg.read("bg1", { waitMs: 3000 });
+  const both = (a?.output ?? "") + (b?.output ?? "");
+  check("a secret split across two reads is not shown in pieces", !both.includes("abcdefghij") && !both.includes("klmnopqrstuv"));
+  bg.stopAll();
+}
+{
   const bg = new BackgroundCommands();
   bg.start(SERVER, cwd);
   bg.start(SERVER, cwd);
