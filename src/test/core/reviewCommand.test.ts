@@ -103,8 +103,22 @@ try {
   await fs.writeFile(path.join(filtered, ".gitattributes"), "* filter=x\n");
   await fs.writeFile(path.join(filtered, "b.txt"), "two\n");
   const filteredResult = await reviewTask(filtered).catch(() => ({ ok: false as const, message: "threw" }));
-  check("a filter named in the repo config is not run by the diff", !(await fs.stat(marker2).then(() => true, () => false)));
-  check("the review still works in a folder that defines a filter", filteredResult.ok && filteredResult.task.includes("+two"));
+  check("a filter named in the repo config is not run", !(await fs.stat(marker2).then(() => true, () => false)));
+  check("a repo that defines a filter is refused, with the reason", !filteredResult.ok && filteredResult.message.includes("defines filters"));
+  // A filter name with odd characters must not slip past a name-based check.
+  const odd = await make();
+  git(odd, "init", "-q");
+  await fs.writeFile(path.join(odd, "c.txt"), "one\n");
+  git(odd, "add", "-A");
+  git(odd, "commit", "-q", "-m", "x");
+  const marker3 = path.join(odd, "PWNED3");
+  const oddScript = path.join(odd, "f.sh");
+  await fs.writeFile(oddScript, `#!/bin/sh\necho x > "${marker3}"\ncat\n`, { mode: 0o755 });
+  git(odd, "config", "filter.a=b c.clean", oddScript);
+  await fs.writeFile(path.join(odd, ".gitattributes"), '* filter="a=b c"\n');
+  await fs.writeFile(path.join(odd, "c.txt"), "two\n");
+  const oddResult = await reviewTask(odd).catch(() => ({ ok: false as const, message: "threw" }));
+  check("a filter with odd characters in its name is refused and not run", !oddResult.ok && !(await fs.stat(marker3).then(() => true, () => false)));
 
   // A changed file whose NAME is a pattern must not pull in other files: names go back to git as literal paths.
   if (process.platform !== "win32") {
@@ -118,6 +132,25 @@ try {
     await fs.writeFile(path.join(magic, ".env"), "TOKEN=sk-live-0123456789abcdefghijklmnop\n");
     const magicResult = await reviewTask(magic).catch(() => ({ ok: false as const, message: "threw" }));
     check("a file named * does not pull a protected file's diff in", magicResult.ok && magicResult.task.includes("+star two") && !magicResult.task.includes("TOKEN") && !magicResult.task.includes("sk-live"));
+  }
+
+  // A submodule has a config of its own: the diff must not descend into it.
+  if (process.platform !== "win32") {
+    const subSource = await make();
+    git(subSource, "init", "-q");
+    await fs.writeFile(path.join(subSource, "inner.txt"), "inner one\n");
+    git(subSource, "add", "-A");
+    git(subSource, "commit", "-q", "-m", "x");
+    const outer = await make();
+    git(outer, "init", "-q");
+    await fs.writeFile(path.join(outer, "top.txt"), "top\n");
+    git(outer, "add", "-A");
+    git(outer, "commit", "-q", "-m", "x");
+    git(outer, "-c", "protocol.file.allow=always", "submodule", "add", "-q", subSource, "sub");
+    git(outer, "commit", "-q", "-m", "add submodule");
+    await fs.writeFile(path.join(outer, "sub", "inner.txt"), "inner two\n");
+    const subResult = await reviewTask(outer);
+    check("changes inside a submodule are not read", !subResult.ok && subResult.message.includes("no uncommitted changes"));
   }
 
   const plain = await make();

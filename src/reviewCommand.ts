@@ -23,26 +23,25 @@ async function git(root: string, args: string[], flags: string[] = []): Promise<
 }
 
 /**
- * Flags that stop a repository from running its own programs during a diff. A diff of the working
- * tree runs a file's "clean" filter when .gitattributes names one and the config defines it (git-lfs
- * does this). A folder that came with a hostile .git/config, such as an unpacked archive, could name
- * any program. So every filter the config defines is replaced with `cat` (no process filter, not
- * required), and the working tree's .gitattributes and any attributes file are ignored.
+ * True when a filter is defined in the repository's own config (the local or worktree scope). A
+ * working-tree diff runs a file's "clean" filter when .gitattributes names one, and a folder that
+ * came with a hostile .git/config can name any program. Replacing filters by name is not safe (a
+ * name can hold odd characters, and a submodule has a config of its own), so the app does not try:
+ * if the repository defines any filter, /review does not run git there. Filters the person set in
+ * their own global or system git config (git-lfs usually) are theirs and do not count. Fails closed:
+ * a git that cannot answer is treated as "yes".
  */
-async function noProgramFlags(root: string): Promise<string[]> {
-  const flags = ["-c", "core.attributesFile="];
-  const names = new Set<string>();
+async function repoDefinesFilters(root: string): Promise<boolean> {
   try {
-    for (const line of (await git(root, ["config", "--get-regexp", "^filter\\."])).split("\n")) {
-      const key = line.split(/\s/, 1)[0] ?? "";
-      const match = /^filter\.(.+)\.(?:clean|smudge|process|required)$/.exec(key);
-      if (match) names.add(match[1]!);
-    }
-  } catch {
-    // Exit 1 means no filter is defined: nothing to neutralise.
+    const out = await git(root, ["config", "--show-scope", "-z", "--get-regexp", "^filter\\."]);
+    // With -z the output is "scope NUL key LF value NUL" repeated, so the scopes sit at the even positions.
+    const parts = out.split("\0");
+    for (let i = 0; i + 1 < parts.length; i += 2) if (["local", "worktree", "command"].includes(parts[i]!)) return true;
+    return false;
+  } catch (err) {
+    // Exit code 1 means "no such key": there are no filters.
+    return (err as { code?: number }).code !== 1;
   }
-  for (const name of names) flags.push("-c", `filter.${name}.clean=cat`, "-c", `filter.${name}.smudge=cat`, "-c", `filter.${name}.process=`, "-c", `filter.${name}.required=false`);
-  return flags;
 }
 
 export type ReviewResult = { ok: true; task: string } | { ok: false; message: string };
@@ -57,12 +56,15 @@ export async function reviewTask(workspaceRoot: string | null, focus = ""): Prom
     return { ok: false, message: "This folder is not a git project, so there are no changes to review. Run git init and commit once, then make a change." };
   }
   try {
-    let flags = await noProgramFlags(workspaceRoot);
-    // Git 2.40 or later can ignore the working tree's .gitattributes entirely; an older git keeps the rules above.
+    if (await repoDefinesFilters(workspaceRoot)) {
+      return { ok: false, message: "This repository's own git config defines filters (git-lfs or similar). A filter can run a program, so /review does not run git here. Review the changes with git diff yourself, or remove the filter from .git/config." };
+    }
+    let flags = ["-c", "core.attributesFile="];
+    // Git 2.40 or later can also ignore the working tree's .gitattributes entirely. An older git still has the refusal above for any repository that defines a filter.
     if (await git(workspaceRoot, ["rev-parse", "--git-dir"], ["--attr-source=" + EMPTY_TREE]).then(() => true, () => false)) flags = [...flags, "--attr-source=" + EMPTY_TREE];
     // Changed files against the last commit; in a project with no commit yet, against an empty tree.
     const base = await git(workspaceRoot, ["rev-parse", "--verify", "HEAD"]).then(() => "HEAD", () => EMPTY_TREE);
-    const names = (await git(workspaceRoot, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", base, "--"], flags)).split("\0").filter(Boolean);
+    const names = (await git(workspaceRoot, ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--name-only", "-z", base, "--"], flags)).split("\0").filter(Boolean);
     const untracked = (await git(workspaceRoot, ["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean);
     const allowed = names.filter((n) => !isProtectedPath(n));
     const hidden = names.length - allowed.length;
@@ -70,7 +72,7 @@ export async function reviewTask(workspaceRoot: string | null, focus = ""): Prom
       return { ok: false, message: hidden > 0 ? "The only changes are in protected files (such as .env or keys), which are never sent to the model." : "There are no uncommitted changes to review." };
     }
     const shownNames = allowed.slice(0, MAX_FILES);
-    let diff = shownNames.length > 0 ? await git(workspaceRoot, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", base, "--", ...shownNames], flags) : "";
+    let diff = shownNames.length > 0 ? await git(workspaceRoot, ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-color", "--unified=3", base, "--", ...shownNames], flags) : "";
     diff = redactSecrets(diff);
     let cut = "";
     if (diff.length > MAX_DIFF_CHARS) {
