@@ -53,7 +53,8 @@ async function run() {
   const bak = `${f1}.unreadable.bak`;
   check("a copy of the unreadable file exists", await exists(bak));
   check("the copy holds the original bytes", (await fs.readFile(bak, "utf-8")) === before);
-  check("the copy is owner-only (0600)", ((await fs.stat(bak)).mode & 0o777) === 0o600);
+  // Windows has no Unix file modes, so only check this where they exist.
+  check("the copy is owner-only (0600)", process.platform === "win32" || ((await fs.stat(bak)).mode & 0o777) === 0o600);
   const restored = await loadEncryptedJson(bak, goodCrypto, parse, empty);
   check("the copy still decrypts with the right key", restored.apiKey === "sk-2");
 
