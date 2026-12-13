@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.238 — 2026-12-13
+
+- Add task_start and task_end hooks
+
 ## v0.1.0-beta.237 — 2026-12-13
 
 - Add /commit: message from the diff, then commit
