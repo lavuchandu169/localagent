@@ -1169,7 +1169,7 @@ export class AgentSession {
    * asking the user for the path, or by saying they cannot see the files, without trying the tool.
    */
   private async *autoListFolder(task: string): AsyncGenerator<AgentEvent> {
-    if (this.opts.hasWorkspace === false || !asksWhatIsInFolder(task)) return;
+    if (this.opts.hasWorkspace === false || !asksWhatIsInFolder(task, this.opts.workspaceRoot)) return;
     const tool = this.opts.tools.get("list_directory");
     if (!tool) return;
     const call: ToolCall = { id: "auto_list_directory", name: "list_directory", arguments: { path: "." } };

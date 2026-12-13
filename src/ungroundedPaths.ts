@@ -23,13 +23,25 @@ export function asksAboutThisProject(task: string): boolean {
  * model's first turn. Seen with a real 3B model: it asked the user for the folder path
  * instead of calling list_directory, and a 7B model said it had no access to the files.
  */
-export function asksWhatIsInFolder(task: string): boolean {
+export function asksWhatIsInFolder(task: string, workspaceRoot?: string): boolean {
   const t = task.trim();
   if (t.length > 200) return false; // a long task is about something else
+  // A task that names a file ("what's in my app.py") is about that file, not the folder.
+  if (/\b[\w-]+\.[a-z]{1,5}\b/i.test(t.replace(/\b(?:e\.g|i\.e)\./gi, ""))) return false;
   const place = "(?:project|workspace|folder|director(?:y|ies)|repo|repository|codebase|code\\s?base)";
   const inPlace = new RegExp(`\\b(?:what(?:['’]s|\\s+is|\\s+are)?|which|show|list|see|tell\\s+me|view)\\b[^.?!]{0,40}\\b(?:in|inside|of|within)\\s+(?:my|the|this|our|your)?\\s*${place}\\b`, "i");
   const listFiles = new RegExp(`\\b(?:list|show|see)\\b[^.?!]{0,20}\\b(?:files|folders)\\b|\\bwhat\\s+files\\b|\\b(?:project|folder|workspace|directory)\\s+(?:structure|contents|layout)\\b`, "i");
-  return inPlace.test(t) || listFiles.test(t);
+  // Seen with a real 3B model: "see what's in that give me structure" got "please provide the directory".
+  const inThat = /\bwhat(?:['’]s|\s+is|\s+are)?\s+(?:in|inside)\s+(?:that|there|it|here|this)\b/i;
+  const structure = /\b(?:give|show|see|tell|list|print|display|get)\b[^.?!]{0,30}\b(?:structure|tree|layout)\b/i;
+  if (inPlace.test(t) || listFiles.test(t) || inThat.test(t) || structure.test(t)) return true;
+  // The task is the open folder's own path, such as "i mean /Users/me/project".
+  if (workspaceRoot !== undefined) {
+    const root = workspaceRoot.replace(/[\\/]+$/, "").toLowerCase();
+    const rest = t.toLowerCase().replace(root, "").replace(/[\s"'`.,:;!?]|\bi\s+mean\b|\b(?:p\/s|the|folder|path|directory|my|in|at|is|here)\b/g, "");
+    if (root.length > 3 && t.toLowerCase().includes(root) && rest.length === 0) return true;
+  }
+  return false;
 }
 
 /** The file paths a reply names (a folder, a file name and an extension), each once, in order. With `bareNames`, file names with no folder are included too. */
