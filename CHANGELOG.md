@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.232 — 2026-12-13
+
+- Read the README and main file when asked what the project is
+
 ## v0.1.0-beta.231 — 2026-12-13
 
 - Show a Sign out button while a saved Google sign-in exists
