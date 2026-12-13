@@ -1216,7 +1216,9 @@ export class AgentSession {
       this.messages.push({ role: "tool", tool_call_id: call.id, name: "read_file", content: toolResultText(result, this.resultBudgetChars()) });
     }
     // The shape of the code: which functions and classes each file holds. App-added context, not a tool the model can pick.
-    const map = await buildRepoMap(this.opts.workspaceRoot, Math.floor(this.resultBudgetChars() / 2)).catch(() => "");
+    // The map reads many files, and a hook runs once per call. A user's hook that guards reads cannot check each one, so with such a hook the app builds no map.
+    const readsGuarded = this.hooks.some((h) => h.event === "before_tool" && (h.tool === "*" || h.tool === "read_file"));
+    const map = readsGuarded ? "" : await buildRepoMap(this.opts.workspaceRoot, Math.floor(this.resultBudgetChars() / 2)).catch(() => "");
     if (map) {
       yield { type: "status", message: "Built a map of the project's code." };
       this.groundedTextThisTask += `${map}\n`;
