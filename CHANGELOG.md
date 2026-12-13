@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.230 — 2026-12-13
+
+- Look for the Mac app in release/, where electron-builder writes it
+
 ## v0.1.0-beta.229 — 2026-12-13
 
 - Import the Mac signing certificate in the workflow, not through electron-builder
