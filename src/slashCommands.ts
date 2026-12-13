@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { initCommand } from "./initCommand.js";
+import { reviewTask } from "./reviewCommand.js";
 import { looksLikeFilePath, parseRangeMention } from "./mentions.js";
 import { importSkillCommand } from "./skillImport.js";
 import { foldersCommand } from "./extraFolders.js";
@@ -19,13 +20,15 @@ import { addFact, formatMemoryList, loadMemory, removeFactByNumber } from "./mem
  */
 const COMMAND_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const MAX_TEMPLATE_CHARS = 20_000;
-const BUILTIN_COMMANDS: { name: string; description: string }[] = [
+/** `overridable`: a command of the same name in the user's own commands folder takes over. Set for commands that were not built in when users may already have written their own. */
+const BUILTIN_COMMANDS: { name: string; description: string; overridable?: boolean }[] = [
   { name: "compact", description: "Summarise the older part of this conversation to free up context" },
   { name: "help", description: "List the available commands" },
   { name: "edit", description: "Change part of a file: /edit src/app.ts:10-30 make this async. Lines are optional" },
   { name: "import-skill", description: "Bring in a skill from another agent (such as an OpenClaw skill folder): /import-skill ~/.openclaw/skills/weather" },
   { name: "folders", description: "Let the agent read folders outside the workspace (read only): /folders add /path, /folders remove /path" },
   { name: "init", description: "Write a first AGENTS.md for this project (README summary, commands, code map). Never overwrites an existing one" },
+  { name: "review", description: "Review the uncommitted changes in this project: /review, or /review security to focus on one thing. Your own review.md command replaces it", overridable: true },
   { name: "memory", description: "Show what is saved in memory" },
   { name: "remember", description: "Save a note for every later conversation (--user for a note about you, in every project)" },
   { name: "forget", description: "Remove a saved note by its number (see /memory)" },
@@ -106,7 +109,7 @@ export async function loadCustomCommands(commandsDir: string | undefined): Promi
       console.warn(`[commands] skipping "${entry.name}": a command name uses only lower-case letters, digits and hyphens`);
       continue;
     }
-    if (BUILTIN_COMMANDS.some((b) => b.name === name)) {
+    if (BUILTIN_COMMANDS.some((b) => b.name === name && !b.overridable)) {
       console.warn(`[commands] skipping "${entry.name}": /${name} is a built-in command`);
       continue;
     }
@@ -131,7 +134,7 @@ export async function loadCustomCommands(commandsDir: string | undefined): Promi
 
 function helpText(custom: CustomCommand[], commandsDir: string | undefined): string {
   // Written as Markdown lists: the app renders this text as Markdown, where plain line breaks would run together.
-  const lines = ["Built-in commands:", "", ...BUILTIN_COMMANDS.map((c) => `- \`/${c.name}\`: ${c.description}`)];
+  const lines = ["Built-in commands:", "", ...BUILTIN_COMMANDS.filter((b) => !custom.some((c) => c.name === b.name)).map((c) => `- \`/${c.name}\`: ${c.description}`)];
   if (custom.length > 0) lines.push("", "Your commands:", "", ...custom.map((c) => `- \`/${c.name}\`: ${c.description}`));
   if (commandsDir) {
     lines.push("", `To add a command, put a Markdown file in \`${commandsDir}\`. The file name is the command name. \`$ARGUMENTS\` in the text is replaced by what you type after the name.`);
@@ -177,6 +180,11 @@ export async function resolveSlashCommand(text: string, commandsDir: string | un
   if (parsed.name === "memory" || parsed.name === "remember" || parsed.name === "forget") return { kind: "message", text: await memoryCommand(parsed.name, parsed.args, memory) };
   const custom = await loadCustomCommands(commandsDir);
   if (parsed.name === "help") return { kind: "message", text: helpText(custom, commandsDir) };
+  // A command of the same name in the user's own folder wins over the built-in one.
+  if (parsed.name === "review" && !custom.some((c) => c.name === "review")) {
+    const review = await reviewTask(workspaceRoot, parsed.args);
+    return review.ok ? { kind: "task", task: review.task, command: "review" } : { kind: "message", text: review.message };
+  }
   const command = custom.find((c) => c.name === parsed.name);
   if (!command) return { kind: "message", text: `There is no command /${parsed.name}. Type /help to see the available commands.` };
   return { kind: "task", task: expandCommand(command.template, parsed.args), command: command.name };

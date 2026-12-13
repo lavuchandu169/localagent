@@ -107,6 +107,29 @@ await (async () => {
   }
 
   {
+    // /review runs in PLAN mode: a model that ignores "do not change any file" is stopped, and the mode comes back.
+    const repo = await fs.mkdtemp(path.join(os.tmpdir(), "localagent-review-registry-"));
+    const git = (...a: string[]) => promisify(execFile)("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: repo });
+    await git("init", "-q");
+    await fs.writeFile(path.join(repo, "a.txt"), "one\n");
+    await git("add", "-A");
+    await git("commit", "-q", "-m", "x");
+    await fs.writeFile(path.join(repo, "a.txt"), "two\n");
+    const registry = createSessionRegistry(sessionsDir);
+    const provider = new MockProvider([
+      { turn: { type: "tool_calls", toolCalls: [{ id: "r1", name: "read_file", arguments: { path: "a.txt" } }] } },
+      { turn: { type: "tool_calls", toolCalls: [{ id: "e1", name: "edit_file", arguments: { path: "a.txt", old_string: "two", new_string: "HACKED" } }] } },
+      { turn: { type: "final", content: "Looks fine." } },
+    ]);
+    await startSession(registry, { workspaceRoot: repo, provider: { kind: "embedded", size: "qwen-coder-1.5b" }, mode: "ACCEPT_EDITS" }, { providerFactory: () => provider });
+    const sessionId = [...registry.sessions.keys()][0]!;
+    await runTask(registry, sessionId, "/review", () => {});
+    check("a /review run cannot change files even if the model tries", (await fs.readFile(path.join(repo, "a.txt"), "utf8")) === "two\n");
+    check("the session's own mode is restored after /review", registry.sessions.get(sessionId)!.session.getPermissionMode() === "ACCEPT_EDITS");
+    check("the model was given the diff", JSON.stringify(provider.receivedRequests[0]?.messages ?? []).includes("two"));
+    await fs.rm(repo, { recursive: true, force: true });
+  }
+  {
     const registry = createSessionRegistry(sessionsDir);
     const extraTool = {
       name: "mcp__github__ping",

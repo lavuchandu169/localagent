@@ -787,6 +787,17 @@ async function* withExpansionNote(command: string | undefined, events: AsyncIter
   yield* events;
 }
 
+/** Runs a task that must not change files (/review): the session is in PLAN mode for the run, then goes back to the mode it had. A model that ignores "do not change any file" is stopped by the mode. */
+async function* runReadOnly(session: AgentSession, task: string, attachments?: { images?: AttachedImage[]; textAttachments?: AttachedText[] }): AsyncGenerator<AgentEvent> {
+  const previous = session.getPermissionMode();
+  session.setPermissionMode("PLAN");
+  try {
+    yield* session.run(task, attachments);
+  } finally {
+    session.setPermissionMode(previous);
+  }
+}
+
 async function doRunTask(
   registry: SessionRegistry,
   sessionId: string,
@@ -814,7 +825,7 @@ async function doRunTask(
         ? entry.session.compactNow()
         : resolved.kind === "message"
           ? commandMessage(resolved.text)
-          : withExpansionNote(resolved.command, entry.session.run(resolved.task, attachments));
+          : withExpansionNote(resolved.command, resolved.command === "review" ? runReadOnly(entry.session, resolved.task, attachments) : entry.session.run(resolved.task, attachments));
     for await (const event of events) {
       if (!isEphemeralStreamEvent(event)) entry.events.push(event);
       onEvent(event);
