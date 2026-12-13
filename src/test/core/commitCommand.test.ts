@@ -115,6 +115,8 @@ console.log("\nThe model's message, made safe:");
   const all = (m ?? []).join("");
   check("nothing a shell reads inside double quotes survives", !/[`$"\\|&<>%!^]/.test(all));
   check("the subject is cut to 70 characters", (sanitizeCommitMessage("x".repeat(200))?.[0] ?? "").length === 70);
+  const longSubject = sanitizeCommitMessage("Add a new route to the home page that displays the user's bookings first of all")?.[0] ?? "";
+  check("a long subject is cut at a word, not inside one", longSubject === "Add a new route to the home page that displays the user's bookings" && longSubject.length <= 70);
   check("at most 6 body lines", (sanitizeCommitMessage(["s", ...Array.from({ length: 20 }, (_, i) => `line ${i}`)].join("\n"))?.length ?? 0) === 7);
   check("a reply with nothing usable gives null", sanitizeCommitMessage("!!! ``` $$$ \n\n") === null && sanitizeCommitMessage("") === null);
   check("letters in other languages are kept", sanitizeCommitMessage("Korrigiere Größe é")?.[0] === "Korrigiere Größe é");

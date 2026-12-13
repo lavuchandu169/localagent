@@ -1522,6 +1522,19 @@ export class AgentSession {
     }
   }
 
+  /**
+   * One plain question to the model: no tools, no history, no agent loop. For a job like "write a commit message",
+   * where a small model in the full agent loop answers with an edit or a refusal. Returns null when the model fails.
+   */
+  async askOnce(system: string, user: string, maxTokens = 200): Promise<string | null> {
+    try {
+      const response = await this.opts.provider.chat({ model: this.opts.model, messages: [{ role: "system", content: system }, { role: "user", content: user }], tools: [], maxTokens, signal: this.abortController?.signal });
+      return response.turn.type === "final" ? response.turn.content : null;
+    } catch {
+      return null;
+    }
+  }
+
   private appCommandCounter = 0;
 
   /**

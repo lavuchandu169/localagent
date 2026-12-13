@@ -76,8 +76,6 @@ export interface CloudSyncConfig {
 interface SessionEntry {
   session: AgentSession;
   provider: ModelProvider;
-  /** The kind of provider that serves this session ("embedded" for the local models that ship with the app). */
-  providerKind: string;
   pendingApprovals: Map<string, (response: PermissionResponse) => void>;
   /** At most one pending plan approval per session (only turn 1 of a task is ever gated) — a mutable single-slot object rather than a Map, wired into AgentSession's onPlanApprovalNeeded before this entry exists (see startSession), same reason pendingApprovals is a pre-built Map rather than something attached after the fact. */
   pendingPlanApproval: { resolve: ((approved: boolean) => void) | null };
@@ -428,7 +426,6 @@ export async function startSession(
   registry.sessions.set(sessionId, {
     session,
     provider,
-    providerKind: config.provider.kind,
     pendingApprovals,
     pendingPlanApproval,
     extraFolders,
@@ -803,28 +800,16 @@ async function* runReadOnly(session: AgentSession, task: string, attachments?: {
 }
 
 /**
- * /commit for a model that cannot run two commands in a row (the small embedded ones): the model only writes the
- * message, in PLAN mode. The app cleans the message and runs git add and git commit itself, through the normal approval prompt.
+ * /commit: the model only writes the message, in one plain request with no tools (any model can answer that; a small one
+ * in the full agent loop answers a diff with an edit or a refusal). The app cleans the message and runs git add and git commit
+ * itself, through the normal approval prompt.
  */
-async function* commitByApp(session: AgentSession, commit: { files: string[]; messageTask: string }, attachments?: { images?: AttachedImage[]; textAttachments?: AttachedText[] }): AsyncGenerator<AgentEvent> {
-  let reply = "";
-  let ok = false;
-  for await (const event of runReadOnly(session, commit.messageTask, attachments)) {
-    if (event.type === "done") {
-      ok = event.success;
-      if (event.success) reply = event.summary || reply;
-      continue; // the task is not over yet
-    }
-    if (event.type === "text") reply = event.text;
-    yield event;
-  }
-  let lines = ok ? sanitizeCommitMessage(reply) : null;
+async function* commitByApp(session: AgentSession, commit: { files: string[]; messageRequest: { system: string; user: string } }): AsyncGenerator<AgentEvent> {
+  yield { type: "status", message: "Writing the commit message…" };
+  const reply = await session.askOnce(commit.messageRequest.system, commit.messageRequest.user);
+  let lines = reply ? sanitizeCommitMessage(reply) : null;
   if (!lines) {
-    if (!ok) {
-      yield { type: "done", success: false, summary: "No commit was made: the model could not finish." };
-      return;
-    }
-    // A small model often answers a diff with a refusal or an edit. A plain message that names the files is better than none; the command is shown for your approval.
+    // A plain message that names the files is better than none; the command is shown for your approval.
     lines = fallbackCommitMessage(commit.files);
     yield { type: "status", message: "The model did not write a usable commit message, so a plain one is used. You see it in the command before you approve it." };
   }
@@ -875,8 +860,8 @@ async function doRunTask(
               resolved.command,
               resolved.command === "review"
                 ? runReadOnly(entry.session, resolved.task, attachments)
-                : resolved.command === "commit" && resolved.commit && entry.providerKind === "embedded"
-                  ? commitByApp(entry.session, resolved.commit, attachments)
+                : resolved.command === "commit" && resolved.commit
+                  ? commitByApp(entry.session, resolved.commit)
                   : entry.session.run(resolved.task, attachments)
             );
     for await (const event of events) {

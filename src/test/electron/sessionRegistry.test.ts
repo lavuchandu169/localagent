@@ -162,7 +162,7 @@ await (async () => {
       check("only the listed files were committed, never the protected one", files.join() === "a.txt,b.txt");
       check("a shell character in the model's message did nothing", !log.includes("$(") && !log.includes("`") && !log.includes("&"));
       check("each git command asked first, and the task ends once, as a success", events.filter((e) => e.type === "permission.request" && e.decision === "ASK").length === 2 && events.filter((e) => e.type === "done").length === 1 && events.some((e) => e.type === "done" && e.success && e.summary.startsWith("Committed:")));
-      check("the first request asked only for a message", JSON.stringify(provider.receivedRequests[0]?.messages ?? []).includes("Reply with the message only"));
+      check("the model was asked once for a message only, with no tools and no agent prompt", provider.receivedRequests.length === 1 && JSON.stringify(provider.receivedRequests[0]?.messages ?? []).includes("You write git commit messages") && (provider.receivedRequests[0]?.tools ?? []).length === 0);
       await fs.rm(repo, { recursive: true, force: true });
     }
     {

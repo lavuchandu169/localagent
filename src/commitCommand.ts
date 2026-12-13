@@ -1,6 +1,6 @@
 import { readChanges } from "./reviewCommand.js";
 
-export type CommitResult = { ok: true; task: string; /** The files to add, all plain names. */ files: string[]; /** The same changes, asking only for the message (for a model that cannot run the commands itself). */ messageTask: string } | { ok: false; message: string };
+export type CommitResult = { ok: true; task: string; /** The files to add, all plain names. */ files: string[]; /** What to ask the model for the message: a plain request with no tools, so any model can answer it. */ messageRequest: { system: string; user: string } } | { ok: false; message: string };
 
 /**
  * /commit: the app reads the uncommitted changes safely (the same way /review does) and asks the model to
@@ -10,6 +10,9 @@ export type CommitResult = { ok: true; task: string; /** The files to add, all p
  */
 
 const MAX_COMMIT_FILES = 40;
+
+/** No example message here on purpose: the smallest model copied the example word for word. */
+export const COMMIT_SYSTEM_PROMPT = "You write git commit messages. Reply with the commit message only: a first line of at most 70 characters in the imperative mood, then, only if needed, a blank line and one or two short sentences that say why. No quotes, no code block, no explanations.";
 
 /** A file name made safe for a shell command line: single quotes, with any single quote inside closed and escaped. */
 export function shellQuote(name: string): string {
@@ -41,17 +44,11 @@ export async function commitTask(workspaceRoot: string | null, hint = ""): Promi
     '2. git commit -m "<your message>"',
     "Add only those files. Do not run git push. After the commit, say the first line of the message.",
   ].filter((part, i, all) => part !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
-  const messageTask = [
-    "These are the uncommitted changes in the project:",
-    "",
-    "```diff",
-    changes.diff.trimEnd(),
-    "```",
-    changes.cut,
-    "",
-    `Write a commit message for these changes: a first line of at most 70 characters in the imperative ("Add ...", "Fix ..."), then if needed a blank line and a short body that says why.${hint ? ` Hint from the user: ${hint}.` : ""} Reply with the message only, as plain text, with no code block.`,
-  ].filter((part, i, all) => part !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
-  return { ok: true, task, files, messageTask };
+  const messageRequest = {
+    system: COMMIT_SYSTEM_PROMPT,
+    user: ["Write the commit message for this diff:", "", changes.diff.trimEnd(), changes.cut, hint ? `Hint from the user: ${hint}.` : ""].filter((part, i, all) => part !== "" || (i > 0 && all[i - 1] !== "")).join("\n"),
+  };
+  return { ok: true, task, files, messageRequest };
 }
 
 const MAX_BODY_LINES = 6;
@@ -69,7 +66,12 @@ export function sanitizeCommitMessage(raw: string): string[] | null {
     .filter((l, i, all) => l !== "" || i < all.length);
   const nonEmpty = lines.filter((l) => l !== "");
   if (nonEmpty.length === 0) return null;
-  const subject = nonEmpty[0]!.slice(0, 70).trim();
+  // Cut a long subject at a word, not in the middle of one.
+  let subject = nonEmpty[0]!;
+  if (subject.length > 70) {
+    const cut = subject.slice(0, 70);
+    subject = (cut.lastIndexOf(" ") > 30 ? cut.slice(0, cut.lastIndexOf(" ")) : cut).replace(/[ .,:;-]+$/, "");
+  }
   const body = nonEmpty.slice(1, 1 + MAX_BODY_LINES).map((l) => l.slice(0, 200));
   return subject ? [subject, ...body] : null;
 }
