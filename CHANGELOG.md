@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.236 — 2026-12-13
+
+- Add background commands (dev servers, long test runs)
+
 ## v0.1.0-beta.235 — 2026-12-13
 
 - Add /review: review the uncommitted changes, read-only
