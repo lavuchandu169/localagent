@@ -26,14 +26,23 @@ const githubClientIdInput = byId<HTMLInputElement>("settings-github-client-id");
 const githubClientIdEnvOverrideEl = byId<HTMLDivElement>("github-client-id-env-override");
 const githubClientIdSavedEl = byId<HTMLDivElement>("github-client-id-saved");
 const githubClientIdSaveBtn = byId<HTMLButtonElement>("settings-github-client-id-save");
+const authControl = byId<HTMLDivElement>("auth-control");
 const authSignedOut = byId<HTMLDivElement>("auth-signed-out");
 const authSignedIn = byId<HTMLDivElement>("auth-signed-in");
 const authAvatar = byId<HTMLSpanElement>("auth-avatar");
 const authName = byId<HTMLSpanElement>("auth-name");
 const authError = byId<HTMLDivElement>("auth-error");
 
+/**
+ * The Google sign-in button is hidden on purpose (since 2026-10-17), but a
+ * sign-in saved before that still works in the background: it gives cloud
+ * sync a Drive token and decides which sessions show. So the account area
+ * appears only while someone is signed in, to give them a way to sign out.
+ * The sign-in row stays hidden.
+ */
 export function renderAuthState(status: AuthStatus): void {
   authError.textContent = "";
+  authControl.hidden = !status.signedIn;
   if (status.signedIn) {
     authSignedOut.hidden = true;
     authSignedIn.hidden = false;
@@ -46,7 +55,7 @@ export function renderAuthState(status: AuthStatus): void {
       authAvatar.textContent = status.name.slice(0, 1).toUpperCase();
     }
   } else {
-    authSignedOut.hidden = false;
+    authSignedOut.hidden = true;
     authSignedIn.hidden = true;
   }
 }

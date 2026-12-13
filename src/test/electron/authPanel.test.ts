@@ -76,6 +76,7 @@ const githubConnectedEl = dom.window.document.getElementById("github-connected")
 const githubConnectedAsEl = dom.window.document.getElementById("github-connected-as") as any;
 const githubDeviceCodeEl = dom.window.document.getElementById("github-device-code") as any;
 const githubSettingsErrorEl = dom.window.document.getElementById("github-settings-error") as any;
+const authControl = dom.window.document.getElementById("auth-control") as any;
 const authSignedOut = dom.window.document.getElementById("auth-signed-out") as any;
 const authSignedIn = dom.window.document.getElementById("auth-signed-in") as any;
 const authAvatar = dom.window.document.getElementById("auth-avatar") as any;
@@ -106,11 +107,14 @@ function sleep(ms: number): Promise<void> {
 console.log("renderAuthState:");
 {
   renderAuthState({ signedIn: false });
-  check("signed out shows the signed-out section", authSignedOut.hidden === false);
+  check("signed out hides the whole account area", authControl.hidden === true);
+  check("signed out keeps the Google sign-in row hidden (sign-in is hidden on purpose)", authSignedOut.hidden === true);
+  check("the Apple placeholder button is gone", dom.window.document.getElementById("apple-sign-in") === null);
   check("signed out hides the signed-in section", authSignedIn.hidden === true);
 }
 {
   renderAuthState({ signedIn: true, email: "a@example.com", name: "Ada Lovelace", pictureUrl: null });
+  check("signed in shows the account area, so there is a Sign out button", authControl.hidden === false);
   check("signed in shows the signed-in section", authSignedIn.hidden === false);
   check("signed in hides the signed-out section", authSignedOut.hidden === true);
   check("the name is rendered", authName.textContent === "Ada Lovelace · ");
@@ -163,7 +167,7 @@ console.log("\nsignOutBtn click:");
   signOutBtn.dispatchEvent(new dom.window.Event("click"));
   await sleep(10);
   check("sign-out actually calls window.agent.signOut", signOutCalls === 1);
-  check("sign-out renders the signed-out state", authSignedOut.hidden === false);
+  check("sign-out hides the account area again", authControl.hidden === true && authSignedIn.hidden === true);
   check("sign-out refreshes the session sidebar via the injected callback", onSignedOutCalls === 1);
 }
 
