@@ -226,6 +226,8 @@ export type AgentEvent =
   | { type: "stream.reset" }
   /** Pass-through of StreamEvent's own "perf" — see its doc comment there. */
   | { type: "perf"; tokensPerSecond: number; contextUsedTokens: number; contextSizeTokens: number }
+  /** The background commands that are running now (see backgroundCommands.ts), so the window can show a badge. Ephemeral: it is only a live reading, never stored or replayed. */
+  | { type: "background"; running: Array<{ id: string; command: string }> }
   | { type: "done"; success: boolean; summary: string }
   | { type: "error"; message: string }
   /** Renderer-only, never emitted by the agent itself: pushed into a tab's own event history the moment a task is sent, purely so replaying that history (switching away from a tab mid-task and back) reproduces the user's own sent message, not just the agent's side of it. Never persisted to disk — sessionRegistry's own event stream has no equivalent and doesn't need one. */
@@ -240,6 +242,6 @@ export type AgentEvent =
  * answer's — or a whole-file edit_file call's — footprint for no benefit. */
 export function isEphemeralStreamEvent(event: AgentEvent): boolean {
   return (
-    event.type === "text.delta" || event.type === "tool_call.start" || event.type === "tool_call.delta" || event.type === "stream.reset" || event.type === "perf"
+    event.type === "text.delta" || event.type === "tool_call.start" || event.type === "tool_call.delta" || event.type === "stream.reset" || event.type === "perf" || event.type === "background"
   );
 }

@@ -1786,6 +1786,18 @@ label .hint-text {
   flex-shrink: 0;
 }
 
+#background-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+  cursor: default;
+}
+
+#status-bar #background-badge {
+  color: var(--statusbar-text);
+}
+
 #status-bar #perf-badge {
   color: var(--statusbar-text);
 }

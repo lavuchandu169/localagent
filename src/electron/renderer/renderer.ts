@@ -51,6 +51,7 @@ import { nextPinned } from "./streamScroll.js";
 import { createDebouncer } from "./debounce.js";
 import { formatDoneLine } from "./doneLine.js";
 import { formatPerfBadge } from "./perfBadge.js";
+import { formatBackgroundBadge } from "./backgroundBadge.js";
 import { initCommandRulesPanel, refreshCommandRulesPanel } from "./commandRulesPanel.js";
 import { renderTodoList } from "./todoListView.js";
 import { initAboutPanel, openAboutPanel, closeAboutPanel, isAboutPanelOpen, setAboutWorkspaceText, setAboutHardwareText, type AboutPanelDeps } from "./aboutPanel.js";
@@ -382,6 +383,7 @@ const cancelDownloadBtn = byId<HTMLButtonElement>("cancel-download");
 const activeModelBadge = byId<HTMLDivElement>("active-model-badge");
 const usageBadge = byId<HTMLSpanElement>("usage-badge");
 const perfBadge = byId<HTMLSpanElement>("perf-badge");
+const backgroundBadge = byId<HTMLSpanElement>("background-badge");
 const editSettingsBtn = byId<HTMLButtonElement>("edit-settings");
 const revertCheckpointBtn = byId<HTMLButtonElement>("revert-checkpoint");
 const downloadedModelsList = byId<HTMLUListElement>("downloaded-models-list");
@@ -1498,6 +1500,13 @@ function renderEvent(event: AgentEvent): void {
       }
       logLine(event.message, event.message.startsWith("Warning:") ? "log-status log-warning" : "log-status");
       break;
+    case "background": {
+      const badge = formatBackgroundBadge(event.running);
+      backgroundBadge.hidden = badge === null;
+      backgroundBadge.textContent = badge?.text ?? "";
+      backgroundBadge.title = badge?.title ?? "";
+      break;
+    }
     case "perf":
       perfBadge.textContent = formatPerfBadge(event.tokensPerSecond, event.contextUsedTokens, event.contextSizeTokens);
       perfBadge.hidden = false;
@@ -2345,6 +2354,7 @@ function clearEventLog(): void {
   sessionUsage = { inputTokens: 0, outputTokens: 0, knownCostUsd: 0, hasUnknownPricedUsage: false };
   usageBadge.hidden = true;
   perfBadge.hidden = true;
+  backgroundBadge.hidden = true;
 }
 
 /** Restores the setup form's fields (workspace text, model/mode selects, plan-first checkbox, and the two custom-server subfields) from a tab's stored selection — the visual half of switching tabs. Does not touch anything session-lifecycle-related (setSetupControlsDisabled, editSettingsBtn, revert/changes buttons) — that's handled by clearAndReplayEventLog below, since those depend on whether the tab has ever had a session, which the event replay determines. */
