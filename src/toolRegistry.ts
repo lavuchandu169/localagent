@@ -4,9 +4,10 @@ import { readFileTool } from "./tools/readFile.js";
 import { listDirectoryTool } from "./tools/listDirectory.js";
 import { grepTool } from "./tools/grep.js";
 import { searchCodeTool } from "./tools/searchCode.js";
+import { commandOutputTool, stopCommandTool } from "./tools/backgroundTools.js";
 import { editFileTool } from "./tools/editFile.js";
 import { deleteFileTool } from "./tools/deleteFile.js";
-import { runCommandTool } from "./tools/runCommand.js";
+import { runCommandTool, runCommandBackgroundTool } from "./tools/runCommand.js";
 import { fetchUrlTool } from "./tools/fetchUrl.js";
 import { webSearchTool } from "./tools/webSearch.js";
 import { findFilesTool } from "./tools/findFiles.js";
@@ -62,7 +63,7 @@ export class ToolRegistry {
 export function defaultToolRegistry(
   getExtraTools: () => Tool[] = () => [],
   /** taskList adds update_todos, delegate adds delegate_task and webSearch adds web_search, codeSearch adds search_code. All of these are off by default: an extra always-available tool misleads small local models (see the load_skill note below), so callers turn them on only for a capable model. */
-  options: { taskList?: boolean; delegate?: boolean; webSearch?: boolean; memory?: boolean; codeSearch?: boolean; extraFolders?: () => string[] } = {}
+  options: { background?: boolean; taskList?: boolean; delegate?: boolean; webSearch?: boolean; memory?: boolean; codeSearch?: boolean; extraFolders?: () => string[] } = {}
 ): ToolRegistry {
   // Deliberately NOT registered here: a "load_skill" tool. Live-tested
   // regression (see toolRegistry.test.ts and tools/loadSkill.ts) — a 3B
@@ -75,7 +76,7 @@ export function defaultToolRegistry(
   const getFolders = options.extraFolders;
   const reads = [readFileTool, listDirectoryTool, findFilesTool, grepTool].map((t) => (getFolders ? withExtraFolders(t, getFolders) : t));
   return new ToolRegistry(
-    [...reads, editFileTool, deleteFileTool, runCommandTool, fetchUrlTool, ...(options.taskList ? [updateTodosTool] : []), ...(options.delegate ? [delegateTaskTool, delegateTasksTool, delegateWorkTool] : []), ...(options.webSearch ? [webSearchTool] : []), ...(options.memory ? [rememberTool] : []), ...(options.codeSearch ? [searchCodeTool] : [])],
+    [...reads, editFileTool, deleteFileTool, options.background ? runCommandBackgroundTool : runCommandTool, fetchUrlTool, ...(options.background ? [commandOutputTool, stopCommandTool] : []), ...(options.taskList ? [updateTodosTool] : []), ...(options.delegate ? [delegateTaskTool, delegateTasksTool, delegateWorkTool] : []), ...(options.webSearch ? [webSearchTool] : []), ...(options.memory ? [rememberTool] : []), ...(options.codeSearch ? [searchCodeTool] : [])],
     getExtraTools
   );
 }
