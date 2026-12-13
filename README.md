@@ -280,7 +280,7 @@ For a broad search, the agent can give a question to a helper. Example: "find ea
 
 ## Hooks
 
-A hook is your own shell command that the agent runs before or after one of its tool calls. Use a hook to block an action that you do not want, or to run a formatter or a linter after an edit. Hooks work in the desktop app and in the CLI.
+A hook is your own shell command that the agent runs before or after one of its tool calls, or at the start or end of a task. Use a hook to block an action that you do not want, or to run a formatter or a linter after an edit. Hooks work in the desktop app and in the CLI.
 
 Put the hooks in the file `~/.localagent/hooks.json`:
 
@@ -295,12 +295,13 @@ Put the hooks in the file `~/.localagent/hooks.json`:
 
 | Field | Meaning |
 |---|---|
-| `event` | `before_tool` or `after_tool`. |
-| `tool` | The name of a tool, for example `edit_file`, `run_command`, or `read_file`. Use `*` for all tools. |
+| `event` | `before_tool`, `after_tool`, `task_start`, or `task_end`. |
+| `tool` | The name of a tool, for example `edit_file`, `run_command`, or `read_file`. Use `*` for all tools. Not used by `task_start` and `task_end`. |
 | `command` | The shell command to run. It runs in the workspace folder. |
 
 - A `before_tool` hook runs after the permission check and after your approval, immediately before the tool runs. If the command exits with a code that is not 0, the agent does not run the tool. The agent and you see the text that the command printed.
 - An `after_tool` hook runs after the tool. The agent and you see the text that it printed. It cannot undo the tool call.
+- A `task_start` hook runs once when you send a task, before the model sees it. If the command exits with a code that is not 0, the task does not run. A `task_end` hook runs once when the task is done. You see what it printed. It cannot undo the task. The helpers that the agent starts do not run these two hooks again. The command gets `task` (the text of the task) for `task_start`, and `success` and `summary` for `task_end`.
 - The command gets the details of the call as JSON on standard input: `event`, `tool`, `arguments`, `workspace`, and, for `after_tool`, `result`. It also gets the environment variables `LOCALAGENT_EVENT`, `LOCALAGENT_TOOL`, and `LOCALAGENT_WORKSPACE`.
 - A hook has 15 seconds. A `before_tool` hook that takes longer, or that cannot start, blocks the tool call.
 - The agent also runs the hooks for the tool calls that it makes automatically: the read of a file that you named in the task, and the test command after an edit.

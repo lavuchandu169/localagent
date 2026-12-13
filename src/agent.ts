@@ -47,7 +47,7 @@ import { bigTaskNote, smallModelEditWarning } from "./models.js";
 import { toolResultBudgetChars, toolResultText } from "./toolResultText.js";
 import { importCandidates, isTestFile, MAX_FILES_UNDER_TEST } from "./testImports.js";
 import { isRememberableCommand } from "./commandRules.js";
-import { runAfterHooks, runBeforeHooks, type Hook } from "./hooks.js";
+import { runAfterHooks, runBeforeHooks, runTaskEndHooks, runTaskStartHooks, type Hook } from "./hooks.js";
 import { LOAD_SKILL_FALLBACK_MESSAGE } from "./tools/loadSkill.js";
 import { groupDiffIntoSegments, applyHunkSelection } from "./diffUtil.js";
 import { computeFileDiff } from "./diffCompute.js";
@@ -100,6 +100,8 @@ export interface AgentSessionOptions {
   onCommandRemembered?: (command: string) => void | Promise<void>;
   /** Loads the user's hooks (see hooks.ts). Called at the start of every task, so an edited hook file applies to the next task. If it throws, the task does not run. */
   getHooks?: () => Promise<Hook[]>;
+  /** True for a helper (subagent) session: the task_start and task_end hooks run once for the user's task, not again for each helper. */
+  isHelper?: boolean;
   /** Called the first time this session applies a file change with no prompt, so the caller can clear the workspace's stored command rules. */
   onUnpromptedWrite?: () => void | Promise<void>;
   /** Overrides the provider's own context window for deciding when to compact the history. */
@@ -841,6 +843,7 @@ export class AgentSession {
       systemPrompt,
       maxTurns: write ? WORKER_MAX_TURNS : SUBAGENT_MAX_TURNS,
       getHooks: this.opts.getHooks,
+      isHelper: true,
       contextWindowTokens: this.opts.contextWindowTokens,
       ...(write
         ? {
@@ -1498,7 +1501,21 @@ export class AgentSession {
     return this.checkpointHash;
   }
 
+  /** Runs one task. The user's task_start hooks run first (a failing one stops the task) and the task_end hooks run when it is done. */
   async *run(
+    task: string,
+    attachments?: { images?: AttachedImage[]; textAttachments?: AttachedText[] }
+  ): AsyncGenerator<AgentEvent> {
+    for await (const event of this.runTaskBody(task, attachments)) {
+      if (event.type === "done" && !this.opts.isHelper && this.hooks.some((h) => h.event === "task_end")) {
+        const notes = await runTaskEndHooks(this.hooks, { success: event.success, summary: event.summary ?? "" }, this.opts.workspaceRoot, { signal: this.abortController?.signal });
+        for (const note of notes) yield { type: "status", message: `Your hook at the end of the task: ${note}` };
+      }
+      yield event;
+    }
+  }
+
+  private async *runTaskBody(
     task: string,
     attachments?: { images?: AttachedImage[]; textAttachments?: AttachedText[] }
   ): AsyncGenerator<AgentEvent> {
@@ -1543,6 +1560,17 @@ export class AgentSession {
       yield { type: "error", message: `Your hooks could not be loaded, so the task did not run. ${err?.message ?? err}` };
       yield { type: "done", success: false, summary: "Hooks could not be loaded." };
       return;
+    }
+    if (!this.opts.isHelper && this.hooks.some((h) => h.event === "task_start")) {
+      const started = await runTaskStartHooks(this.hooks, task, this.opts.workspaceRoot, { signal: this.abortController.signal });
+      if (started.blocked) {
+        this.messages.pop();
+        this.state = "FAILED";
+        yield { type: "error", message: `Your task_start hook stopped the task.${started.message ? ` ${started.message}` : ""}` };
+        yield { type: "done", success: false, summary: "A task_start hook stopped the task." };
+        return;
+      }
+      for (const note of started.notes) yield { type: "status", message: `Your hook at the start of the task: ${note}` };
     }
     // One time in a session: a very small embedded model is about to change files.
     if (!this.smallModelWarningShown && taskImpliesCreation(task)) {
