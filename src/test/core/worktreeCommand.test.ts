@@ -68,6 +68,38 @@ try {
   git(hostile, "config", "filter.x.clean", "touch /tmp/pwned-by-worktree-test");
   check("a repository config that can run a program is refused", (await worktreeCommand("one", hostile)).includes("/worktree does not run git here"));
 
+  // A filter that your own (global) git config defines and the project's .gitattributes names must not run for the checkout.
+  const gitAcceptsAttrSource = (() => {
+    try {
+      execFileSync("git", ["--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904", "rev-parse", "--git-dir"], { cwd: repo, stdio: "pipe" });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  if (gitAcceptsAttrSource && process.platform !== "win32") {
+    const smudgeMarker = path.join(base, "smudge-ran");
+    const globalConfig = path.join(base, "global.gitconfig");
+    await fs.writeFile(globalConfig, `[filter "evil"]\n\tsmudge = touch ${smudgeMarker}; cat\n\tclean = cat\n`);
+    const attrRepo = path.join(base, "attr");
+    await fs.mkdir(attrRepo);
+    git(attrRepo, "init", "-q");
+    await fs.writeFile(path.join(attrRepo, "a.txt"), "x\n");
+    await fs.writeFile(path.join(attrRepo, ".gitattributes"), "a.txt filter=evil\n");
+    git(attrRepo, "add", "-A");
+    git(attrRepo, "commit", "-q", "-m", "first");
+    const before = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = globalConfig;
+    try {
+      const out = await worktreeCommand("attr-one", attrRepo);
+      check("it made the folder", out.includes("wt/attr-one") && (await exists(path.join(base, "attr-attr-one", "a.txt"))));
+      check("a filter named in the project's .gitattributes did not run for the checkout", !(await exists(smudgeMarker)));
+    } finally {
+      if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = before;
+    }
+  }
+
   const viaSlash = await resolveSlashCommand("/worktree", undefined, undefined, repo);
   check("/worktree is wired to the slash command", viaSlash.kind === "message" && viaSlash.text.includes("Working folders"));
 } catch (err) {

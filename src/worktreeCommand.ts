@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
-import { git, unsafeRepoConfigKey } from "./reviewCommand.js";
+import { EMPTY_TREE, git, unsafeRepoConfigKey } from "./reviewCommand.js";
 import { isTooBroadForMentions } from "./workspaceFiles.js";
 
 /**
@@ -31,7 +31,11 @@ export async function worktreeCommand(args: string, workspaceRoot: string | null
     const target = path.join(path.dirname(top), `${path.basename(top)}-${name}`);
     if (await fs.access(target).then(() => true, () => false)) return `The folder ${target} already exists. Choose another name.`;
     // No hooks for this checkout: a post-checkout hook is a program, and the folder is new.
-    await git(top, ["-c", `core.hooksPath=${os.devNull}`, "worktree", "add", "-b", branch, target]);
+    // The checkout must not use the project's own .gitattributes either: it can name a filter (such as a smudge filter that a
+    // global git-lfs setup defines), and a filter is a program. Git 2.40 or later can ignore the working tree's attributes.
+    let flags = ["-c", "core.attributesFile="];
+    if (await git(top, ["rev-parse", "--git-dir"], ["--attr-source=" + EMPTY_TREE]).then(() => true, () => false)) flags = [...flags, "--attr-source=" + EMPTY_TREE];
+    await git(top, ["-c", `core.hooksPath=${os.devNull}`, "worktree", "add", "-b", branch, target], flags);
     return [
       `Made a second working folder on a new branch ${branch}:`,
       target,
