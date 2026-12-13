@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.227 — 2026-12-13
+
+- Recognize more ways to ask what is in the open folder
+
 ## v0.1.0-beta.226 — 2026-12-12
 
 - Count the app's folder listing as seen, so the answer is not sent to read one file
