@@ -87,6 +87,25 @@ try {
   await reviewTask(evil);
   check("a repo's fsmonitor or external-diff setting is not run", !(await fs.stat(marker).then(() => true, () => false)));
 
+  // A hostile .git/config can name a clean filter, and a .gitattributes in the folder can apply it to every file.
+  const filtered = await make();
+  git(filtered, "init", "-q");
+  await fs.writeFile(path.join(filtered, "b.txt"), "one\n");
+  git(filtered, "add", "-A");
+  git(filtered, "commit", "-q", "-m", "x");
+  const marker2 = path.join(filtered, "PWNED2");
+  const filterScript = path.join(filtered, "filter.sh");
+  await fs.writeFile(filterScript, `#!/bin/sh\necho x > "${marker2}"\ncat\n`, { mode: 0o755 });
+  git(filtered, "config", "filter.x.clean", filterScript);
+  git(filtered, "config", "filter.x.smudge", filterScript);
+  git(filtered, "config", "filter.x.process", filterScript);
+  git(filtered, "config", "filter.x.required", "true");
+  await fs.writeFile(path.join(filtered, ".gitattributes"), "* filter=x\n");
+  await fs.writeFile(path.join(filtered, "b.txt"), "two\n");
+  const filteredResult = await reviewTask(filtered).catch(() => ({ ok: false as const, message: "threw" }));
+  check("a filter named in the repo config is not run by the diff", !(await fs.stat(marker2).then(() => true, () => false)));
+  check("the review still works in a folder that defines a filter", filteredResult.ok && filteredResult.task.includes("+two"));
+
   const plain = await make();
   const notGit = await reviewTask(plain);
   check("a folder that is not a git project says so", !notGit.ok && notGit.message.includes("not a git project"));
