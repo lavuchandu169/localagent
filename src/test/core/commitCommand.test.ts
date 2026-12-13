@@ -72,7 +72,22 @@ try {
   git(nl, "init", "-q");
   await fs.writeFile(path.join(nl, "bad\nname.txt"), "x\n");
   const nlr = await commitTask(nl);
-  check("a file name with a line break is refused", !nlr.ok && nlr.message.includes("line break"));
+  check("a file name with a line break is refused", !nlr.ok && nlr.message.includes("unusual name"));
+
+  const odd = await make();
+  git(odd, "init", "-q");
+  for (const name of ["it's.txt", "a;b.txt", "$(x).txt", "a&b.txt", "a`b.txt"]) {
+    await fs.writeFile(path.join(odd, name), "x\n");
+    const res = await commitTask(odd);
+    check(`the name ${JSON.stringify(name)} is refused`, !res.ok && res.message.includes("unusual name"));
+    await fs.rm(path.join(odd, name));
+  }
+  const okName = await make();
+  git(okName, "init", "-q");
+  await fs.mkdir(path.join(okName, "src"));
+  await fs.writeFile(path.join(okName, "src", "my-file_v2.test.ts"), "x\n");
+  const okRes = await commitTask(okName);
+  check("a normal name with a folder, dash and dots is accepted", okRes.ok && okRes.task.includes("'src/my-file_v2.test.ts'"));
 
   const viaSlash = await resolveSlashCommand("/commit", undefined, undefined, root);
   check("/commit resolves to a task named commit", viaSlash.kind === "task" && viaSlash.command === "commit");

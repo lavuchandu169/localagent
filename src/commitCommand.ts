@@ -18,7 +18,10 @@ export async function commitTask(workspaceRoot: string | null, hint = ""): Promi
   const changes = await readChanges(workspaceRoot, "commit");
   if (!changes.ok) return changes;
   const files = [...new Set([...changes.changed, ...changes.added])];
-  if (files.some((f) => /[\r\n\0]/.test(f))) return { ok: false, message: "A changed file has a line break in its name, so /commit does not run. Commit with git yourself." };
+  // The model types these names into a shell command, and the quoting differs between sh and cmd.exe.
+  // So only plain names are accepted (letters, digits and . _ / @ + = , -; a space only off Windows).
+  const plain = process.platform === "win32" ? /^[\p{L}\p{N}._/@+=,-]+$/u : /^[\p{L}\p{N}._/@+=, -]+$/u;
+  if (files.some((f) => !plain.test(f))) return { ok: false, message: "A changed file has an unusual name (a quote, a symbol or a line break), so /commit does not run. Commit with git yourself." };
   if (files.length > MAX_COMMIT_FILES) return { ok: false, message: `${files.length} files changed, more than the ${MAX_COMMIT_FILES} that /commit handles at once. Commit them in smaller groups with git.` };
   const add = `git add -- ${files.map(shellQuote).join(" ")}`;
   const task = [
