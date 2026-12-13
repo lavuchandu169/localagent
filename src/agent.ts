@@ -59,6 +59,7 @@ import { applyOldStringReplace, repairDoubleEscapedNewlines } from "./editResolu
 import { namedFiles, unfinishedFiles, unfinishedFilesNudge, unfinishedSteps, unfinishedStepsNudge } from "./taskSteps.js";
 import { withMemoryNotes } from "./memory.js";
 import { loadAgentRoles, roleListText, roleSystemPrompt } from "./agentRoles.js";
+import { buildRepoMap } from "./repoMap.js";
 import { missingPathsNamedIn, existingPathsNamedIn, closestRealPaths, ungroundedPathsNudge, unreadFileNudge, asksAboutThisProject, asksWhatIsInFolder, asksAboutProject, overviewFilesIn, ungroundedWarning } from "./ungroundedPaths.js";
 
 export interface AgentSessionOptions {
@@ -1213,6 +1214,13 @@ export class AgentSession {
       this.groundedTextThisTask += `${JSON.stringify(result.output)}\n`;
       this.messages.push({ role: "assistant", content: "", tool_calls: [call] });
       this.messages.push({ role: "tool", tool_call_id: call.id, name: "read_file", content: toolResultText(result, this.resultBudgetChars()) });
+    }
+    // The shape of the code: which functions and classes each file holds. App-added context, not a tool the model can pick.
+    const map = await buildRepoMap(this.opts.workspaceRoot, Math.floor(this.resultBudgetChars() / 2)).catch(() => "");
+    if (map) {
+      yield { type: "status", message: "Built a map of the project's code." };
+      this.groundedTextThisTask += `${map}\n`;
+      this.messages.push({ role: "user", content: `[Note from the app, not from the user] ${map}` });
     }
   }
 
