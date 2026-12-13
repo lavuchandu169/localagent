@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { initCommand } from "./initCommand.js";
 import { looksLikeFilePath, parseRangeMention } from "./mentions.js";
 import { importSkillCommand } from "./skillImport.js";
 import { foldersCommand } from "./extraFolders.js";
@@ -24,6 +25,7 @@ const BUILTIN_COMMANDS: { name: string; description: string }[] = [
   { name: "edit", description: "Change part of a file: /edit src/app.ts:10-30 make this async. Lines are optional" },
   { name: "import-skill", description: "Bring in a skill from another agent (such as an OpenClaw skill folder): /import-skill ~/.openclaw/skills/weather" },
   { name: "folders", description: "Let the agent read folders outside the workspace (read only): /folders add /path, /folders remove /path" },
+  { name: "init", description: "Write a first AGENTS.md for this project (README summary, commands, code map). Never overwrites an existing one" },
   { name: "memory", description: "Show what is saved in memory" },
   { name: "remember", description: "Save a note for every later conversation (--user for a note about you, in every project)" },
   { name: "forget", description: "Remove a saved note by its number (see /memory)" },
@@ -166,6 +168,7 @@ export async function resolveSlashCommand(text: string, commandsDir: string | un
   if (!parsed) return { kind: "task", task: text };
   if (parsed.name === "compact") return { kind: "compact" };
   if (parsed.name === "import-skill") return { kind: "message", text: await importSkillCommand(parsed.args, workspaceRoot) };
+  if (parsed.name === "init") return { kind: "message", text: await initCommand(workspaceRoot) };
   if (parsed.name === "folders") return { kind: "message", text: await foldersCommand(parsed.args, workspaceRoot, extraFoldersFile) };
   if (parsed.name === "edit") {
     const parts = editCommandParts(parsed.args);
