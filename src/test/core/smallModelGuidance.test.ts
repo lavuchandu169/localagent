@@ -95,9 +95,15 @@ console.log("\nrefusesFileAccess (a real 7B model said this and never called a t
 console.log("\nasksWhatIsInFolder:");
 {
   const yes = ["ok what's in my project folder", "can see what's in my workspace p/s", "what is in this directory?", "list the files in the project", "show me the project structure", "what files are here", "tell me what's inside the folder"];
-  check("questions about what the open folder holds are matched", yes.every(asksWhatIsInFolder));
+  check("questions about what the open folder holds are matched", yes.every((t) => asksWhatIsInFolder(t)));
   const no = ["can see what's in my app.py", "fix the bug in src/math.js", "hello", "what is in the retry function of this codebase and why does it fail on the third attempt when the server is slow".repeat(3), "explain how the project folder is used by the build", "add a folder picker to the settings page"];
-  check("a question about one file, a task or a long request is not matched", !no.some(asksWhatIsInFolder));
+  check("a question about one file, a task or a long request is not matched", !no.some((t) => asksWhatIsInFolder(t)));
+  const root = "/Users/me/Desktop/Book-my-show";
+  const real = ["see what's in that give me structure p/s", "i mean /Users/me/Desktop/Book-my-show", "what is in that", "give me the structure", "show me the tree", "/Users/me/Desktop/Book-my-show"];
+  check("wordings seen with a real 3B model are matched", real.every((t) => asksWhatIsInFolder(t, root)));
+  const other = ["can you tell me what", "i mean in my workspace i gave acess to", "explain the structure of the auth module in src/auth.ts", "what is in that file app.py", "fix the bug in /Users/me/Desktop/Book-my-show/app.py please and add tests for the new route"];
+  check("an unfinished question, a file task or a path with a task is not matched", !other.some((t) => asksWhatIsInFolder(t, root)));
+  check("the folder's path only counts when it is the whole task", !asksWhatIsInFolder("i mean /Users/me/Desktop/Book-my-show", "/Users/me/Desktop/Other") && asksWhatIsInFolder("see what's in that", undefined));
 }
 
 console.log("\npartialReadReminder:");
@@ -164,6 +170,11 @@ try {
     const { session: s } = session([final("The folder holds src/math.js and package.json.")]);
     const events = await collect(s, "ok what's in my project folder");
     check("an answer that names files from the listing is not sent back to read one", !events.some((e) => e.type === "status" && e.message.includes("has not read")) && events.filter((e) => e.type === "tool.start").length === 1);
+  }
+  {
+    const { session: s } = session([final("The folder has src and test.")]);
+    const events = await collect(s, `i mean ${root}`);
+    check("a task that is only the open folder's path lists the folder", events.some((e) => e.type === "tool.start" && e.call.name === "list_directory"));
   }
   {
     const { session: s } = session([final("Hi.")]);
