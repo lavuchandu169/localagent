@@ -135,6 +135,9 @@ await (async () => {
       const repo = await fs.mkdtemp(path.join(os.tmpdir(), "localagent-commit-registry-"));
       const git = (...a: string[]) => promisify(execFile)("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: repo });
       await git("init", "-q");
+      // The app's own `git commit` has no -c flags, so the repository itself must say who commits (CI has no global git identity).
+      await git("config", "user.name", "t");
+      await git("config", "user.email", "t@example.com");
       await fs.writeFile(path.join(repo, "a.txt"), "one\n");
       await fs.writeFile(path.join(repo, ".env"), "TOKEN=old\n");
       await git("add", "-A");
