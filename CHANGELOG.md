@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.242 — 2026-12-14
+
+- Store review readiness: honest data-flow text, privacy and AI-report links
+
 ## v0.1.0-beta.241 — 2026-12-13
 
 - Small models: refusals, scan questions, and the file wipe guard
