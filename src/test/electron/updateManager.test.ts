@@ -1,4 +1,4 @@
-import { wireAutoUpdater, type AutoUpdaterLike, type UpdateStatus } from "../../electron/updateManager.js";
+import { shouldWireAutoUpdater, wireAutoUpdater, type AutoUpdaterLike, type UpdateStatus } from "../../electron/updateManager.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -489,6 +489,11 @@ console.log("\nwireAutoUpdater — periodic re-check:");
   if (scheduledCallback) (scheduledCallback as () => void)();
   check("firing the interval again does NOT re-check once an update is ready", fakeUpdater.checkForUpdatesCallCount() === 2);
 }
+
+console.log("\nshouldWireAutoUpdater:");
+check("a normal packaged app checks for updates", shouldWireAutoUpdater({ isPackaged: true }) === true && shouldWireAutoUpdater({ isPackaged: true, windowsStore: false }) === true);
+check("a build run from source does not", shouldWireAutoUpdater({ isPackaged: false }) === false);
+check("the Microsoft Store build does not: the Store updates it", shouldWireAutoUpdater({ isPackaged: true, windowsStore: true }) === false);
 
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

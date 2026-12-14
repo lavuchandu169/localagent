@@ -45,7 +45,7 @@ import { readAttachment, type PickedAttachment } from "./attachments.js";
 import { editCommandParts, parseSlashCommand } from "../slashCommands.js";
 import { CODEBASE_MENTION, foldersOf, isTooBroadForMentions, listMentionableFiles, resolveMentions } from "./mentionFiles.js";
 import { extractMentions, looksLikeFilePath } from "../mentions.js";
-import { wireAutoUpdater, type UpdateManager } from "./updateManager.js";
+import { shouldWireAutoUpdater, wireAutoUpdater, type UpdateManager } from "./updateManager.js";
 import { isFreellmapiRunning, stopFreellmapiServer, setFreellmapiStorageCrypto } from "./freellmapiHost.js";
 import { isAllowedExternalUrl } from "./externalUrl.js";
 import { registerFreellmapiIpc } from "./freellmapiIpc.js";
@@ -278,7 +278,7 @@ app.whenReady().then(async () => {
   // from-source `npm run electron` has nothing to check against and would
   // just log a harmless error every launch otherwise.
   let updateManager: UpdateManager | null = null;
-  if (app.isPackaged) {
+  if (shouldWireAutoUpdater({ isPackaged: app.isPackaged, windowsStore: (process as NodeJS.Process & { windowsStore?: boolean }).windowsStore })) {
     updateManager = wireAutoUpdater({
       autoUpdater,
       broadcast: (status) => broadcastToAllWindows("agent:update-status", status),
@@ -338,7 +338,9 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle("agent:check-for-updates", () => {
-    updateManager?.checkForUpdates();
+    // In the Microsoft Store build (and when run from source) there is no updater, and the Settings button must not wait for an answer that never comes.
+    if (!updateManager) broadcastToAllWindows("agent:update-status", { state: "not-available" });
+    else updateManager.checkForUpdates();
   });
 
   ipcMain.handle("agent:list-mcp-servers", () => {
