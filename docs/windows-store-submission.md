@@ -109,8 +109,7 @@ If you later add a paid tier inside the app, you need a company account
   version for each submission. Before the first stable release, change that rule.
   The version shown in the app is the same number in the Store build.
 
-- "Check for updates" in the About panel shows "You're on the latest version"
-  because the Store updates the app. This is not exact. A later change can
-  hide the button in the Store build.
+- In the Store build the "Check for Updates" button is hidden and a note says that updates come
+  from the Microsoft Store.
 - The `.appx` file was built in CI. Nobody has installed it on Windows yet.
   Install it on a Windows computer before you submit.
