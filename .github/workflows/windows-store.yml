@@ -17,6 +17,7 @@ on:
     paths:
       - ".github/workflows/windows-store.yml"
       - "scripts/electron-builder.store.cjs"
+      - "scripts/store-version.cjs"
       - "build/appx/**"
       - "package.json"
 
@@ -42,6 +43,24 @@ jobs:
         run: |
           ls -la release
           ls release/*.appx
+      - name: Check the package version in the manifest
+        shell: pwsh
+        run: |
+          # The Store needs A.B.C.0 with A not 0, and a higher version for each submission (scripts/store-version.cjs).
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $file = (Get-ChildItem release/*.appx | Select-Object -First 1).FullName
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
+          try {
+            $entry = $zip.GetEntry("AppxManifest.xml")
+            $reader = New-Object System.IO.StreamReader($entry.Open())
+            $xml = $reader.ReadToEnd()
+            $reader.Dispose()
+          } finally { $zip.Dispose() }
+          $m = [regex]::Match($xml, '<Identity[^>]*\sVersion="([^"]+)"')
+          if (-not $m.Success) { throw "No Identity Version in AppxManifest.xml" }
+          $v = $m.Groups[1].Value
+          Write-Host "Package version: $v"
+          if ($v -notmatch '^[1-9]\d*\.\d+\.\d+\.0$') { throw "Bad Store package version: $v" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: localagent-store-appx
