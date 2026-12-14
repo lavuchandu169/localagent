@@ -22,6 +22,7 @@
     "rebuild:native": "electron-rebuild -f -w better-sqlite3",
     "package:mac": "npm run build && npm run rebuild:native && electron-builder --mac",
     "package:win": "npm run build && npm run rebuild:native && electron-builder --win",
+    "package:win-store": "npm run build && npm run rebuild:native && electron-builder --win appx --config scripts/electron-builder.store.cjs --publish never",
     "package:all": "npm run build && npm run rebuild:native && electron-builder -mw",
     "eval:real": "node scripts/real-model-eval.mjs",
     "check:ui": "node scripts/ui-smoothness-check.mjs",

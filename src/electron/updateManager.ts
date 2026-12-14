@@ -82,6 +82,15 @@ export interface UpdateManager {
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 
 /**
+ * Whether the app should check for and download its own updates. Not from source (no update file exists), and not in the Microsoft
+ * Store build: the Store installs updates itself, and electron-updater does not support Store (AppX) packages. Electron sets
+ * process.windowsStore to true inside a Store package.
+ */
+export function shouldWireAutoUpdater(state: { isPackaged: boolean; windowsStore?: boolean }): boolean {
+  return state.isPackaged && state.windowsStore !== true;
+}
+
+/**
  * Wires electron-updater's autoUpdater (or, in tests, a fake shaped like
  * one) into this app's downloading → ready → installed state machine.
  * Every failure — a failed check, a failed download, a failed install —

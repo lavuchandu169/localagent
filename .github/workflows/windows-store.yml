@@ -1,0 +1,49 @@
+name: Windows Store package
+
+# Builds the Microsoft Store package (.appx) and keeps it as a workflow artifact. It does NOT publish anything and is not part
+# of a release: the normal Windows installer still comes from release.yml. Run it by hand, or let a pull request that touches the
+# Store files check that the package can still be built. Upload the .appx to Partner Center yourself.
+#
+# The package identity comes from Partner Center (Product identity). Set three repository variables (Settings > Secrets and
+# variables > Actions > Variables): APPX_IDENTITY_NAME, APPX_PUBLISHER, APPX_PUBLISHER_DISPLAY_NAME. Without them the package is
+# built with a placeholder identity, which the Store would reject.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-store.yml"
+      - "scripts/electron-builder.store.cjs"
+      - "build/appx/**"
+      - "package.json"
+
+jobs:
+  appx:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run package:win-store
+        env:
+          APPX_IDENTITY_NAME: ${{ vars.APPX_IDENTITY_NAME }}
+          APPX_PUBLISHER: ${{ vars.APPX_PUBLISHER }}
+          APPX_PUBLISHER_DISPLAY_NAME: ${{ vars.APPX_PUBLISHER_DISPLAY_NAME }}
+      - name: Check that an .appx was made
+        shell: bash
+        run: |
+          ls -la release
+          ls release/*.appx
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: localagent-store-appx
+          path: release/*.appx
+          if-no-files-found: error
