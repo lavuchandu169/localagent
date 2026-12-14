@@ -53,6 +53,7 @@ import { formatDoneLine } from "./doneLine.js";
 import { formatPerfBadge } from "./perfBadge.js";
 import { formatBackgroundBadge } from "./backgroundBadge.js";
 import { dataNoticeFor, type ModelDestination } from "./dataNotice.js";
+import { updateUiFor, type UpdateSource } from "./updateUi.js";
 import { initCommandRulesPanel, refreshCommandRulesPanel } from "./commandRulesPanel.js";
 import { renderTodoList } from "./todoListView.js";
 import { initAboutPanel, openAboutPanel, closeAboutPanel, isAboutPanelOpen, setAboutWorkspaceText, setAboutHardwareText, type AboutPanelDeps } from "./aboutPanel.js";
@@ -213,6 +214,7 @@ interface AgentBridge {
   installUpdate(): Promise<void>;
   openUpdateFile(): Promise<void>;
   checkForUpdates(): Promise<void>;
+  getUpdateSource(): Promise<UpdateSource>;
   listMcpServers(): Promise<{ id: string; name: string; command: string; args: string[]; status: McpServerStatus }[]>;
   addMcpServer(
     input: { name: string; command: string; args: string[]; env: Record<string, string> }
@@ -1230,6 +1232,11 @@ settingsCheckUpdatesBtn.addEventListener("click", () => {
   settingsCheckUpdatesBtn.disabled = true;
   settingsUpdateCheckStatus.textContent = "Checking…";
   void window.agent.checkForUpdates();
+});
+void window.agent.getUpdateSource().then((source) => {
+  const ui = updateUiFor(source);
+  settingsCheckUpdatesBtn.hidden = !ui.showButton;
+  if (ui.note) settingsUpdateCheckStatus.textContent = ui.note;
 });
 window.agent.onUpdateStatus((status) => {
   if (status.state === "checking") {

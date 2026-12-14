@@ -1,3 +1,5 @@
+import type { UpdateSource } from "./renderer/updateUi.js";
+
 export interface AutoUpdaterLike {
   allowPrerelease: boolean;
   autoDownload: boolean;
@@ -87,7 +89,13 @@ const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
  * process.windowsStore to true inside a Store package.
  */
 export function shouldWireAutoUpdater(state: { isPackaged: boolean; windowsStore?: boolean }): boolean {
-  return state.isPackaged && state.windowsStore !== true;
+  return updateSource(state) === "self";
+}
+
+/** Who updates this build: the app itself ("self"), the Microsoft Store ("store"), or nobody ("none": a build run from source). */
+export function updateSource(state: { isPackaged: boolean; windowsStore?: boolean }): UpdateSource {
+  if (state.windowsStore === true) return "store";
+  return state.isPackaged ? "self" : "none";
 }
 
 /**

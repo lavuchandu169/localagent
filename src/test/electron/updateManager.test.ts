@@ -1,4 +1,5 @@
-import { shouldWireAutoUpdater, wireAutoUpdater, type AutoUpdaterLike, type UpdateStatus } from "../../electron/updateManager.js";
+import { updateUiFor } from "../../electron/renderer/updateUi.js";
+import { shouldWireAutoUpdater, updateSource, wireAutoUpdater, type AutoUpdaterLike, type UpdateStatus } from "../../electron/updateManager.js";
 
 let failures = 0;
 function check(name: string, cond: boolean) {
@@ -494,6 +495,30 @@ console.log("\nshouldWireAutoUpdater:");
 check("a normal packaged app checks for updates", shouldWireAutoUpdater({ isPackaged: true }) === true && shouldWireAutoUpdater({ isPackaged: true, windowsStore: false }) === true);
 check("a build run from source does not", shouldWireAutoUpdater({ isPackaged: false }) === false);
 check("the Microsoft Store build does not: the Store updates it", shouldWireAutoUpdater({ isPackaged: true, windowsStore: true }) === false);
+
+console.log("\nupdateSource:");
+check("a normal packaged app updates itself", updateSource({ isPackaged: true }) === "self");
+check("the Microsoft Store build is updated by the Store, even when it is packaged", updateSource({ isPackaged: true, windowsStore: true }) === "store");
+check("a build run from source has no updater", updateSource({ isPackaged: false }) === "none");
+
+console.log("\nupdateUiFor (Settings, Updates row):");
+check("the Store build hides the button and says where updates come from", updateUiFor("store").showButton === false && updateUiFor("store").note.includes("Microsoft Store"));
+check("a self-updating build keeps the button and shows no note", updateUiFor("self").showButton === true && updateUiFor("self").note === "");
+check("a build from source keeps the button", updateUiFor("none").showButton === true);
+
+console.log("\nThe Settings panel uses it (read from the built files):");
+{
+  const { promises: fsp } = await import("node:fs");
+  const nodePath = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const electronDir = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), "..", "..", "electron");
+  const mainJs = await fsp.readFile(nodePath.join(electronDir, "main.js"), "utf8");
+  const preloadCjs = await fsp.readFile(nodePath.join(electronDir, "preload.cjs"), "utf8");
+  const rendererJs = await fsp.readFile(nodePath.join(electronDir, "renderer", "renderer.js"), "utf8");
+  check("the main process answers agent:update-source from updateSource", /ipcMain\.handle\("agent:update-source",\s*\(\)\s*=>\s*updateSource\(/.test(mainJs));
+  check("the preload exposes getUpdateSource on the same channel", /getUpdateSource:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("agent:update-source"\)/.test(preloadCjs));
+  check("the renderer hides the button from updateUiFor and shows the note", /getUpdateSource\(\)\.then/.test(rendererJs) && /settingsCheckUpdatesBtn\.hidden\s*=\s*!ui\.showButton/.test(rendererJs) && /textContent\s*=\s*ui\.note/.test(rendererJs));
+}
 
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);
