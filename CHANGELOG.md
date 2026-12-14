@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.245 — 2026-12-14
+
+- Store build: hide Check for Updates, say the Store updates the app
+
 ## v0.1.0-beta.244 — 2026-12-14
 
 - Store build: valid, rising package version from the beta number
