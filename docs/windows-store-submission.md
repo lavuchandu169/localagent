@@ -104,6 +104,11 @@ If you later add a paid tier inside the app, you need a company account
 
 ## Known limits of the Store build
 
+- The Store package version is made from the beta number: `0.1.0-beta.N` becomes `1.0.N.0`
+  (see `scripts/store-version.cjs`). The Store needs a first part that is not 0 and a higher
+  version for each submission. Before the first stable release, change that rule.
+  The version shown in the app is the same number in the Store build.
+
 - "Check for updates" in the About panel shows "You're on the latest version"
   because the Store updates the app. This is not exact. A later change can
   hide the button in the Store build.

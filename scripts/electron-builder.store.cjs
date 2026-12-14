@@ -5,7 +5,9 @@
 //  - the package identity comes from Partner Center (Product identity). The three values are read from the environment so
 //    that nothing here has to be guessed. Without them the build still runs, with a placeholder identity that the Store
 //    would reject, which is enough to check that the package can be built.
-const base = require("../package.json").build;
+const pkg = require("../package.json");
+const { storeVersion } = require("./store-version.cjs");
+const base = pkg.build;
 
 const identityName = process.env.APPX_IDENTITY_NAME || "localagent.Placeholder";
 const publisher = process.env.APPX_PUBLISHER || "CN=00000000-0000-0000-0000-000000000000";
@@ -16,6 +18,8 @@ void signtoolOptions;
 
 module.exports = {
   ...base,
+  // The Store version must be A.B.C.0 with A not 0, and higher for each submission (see store-version.cjs).
+  extraMetadata: { ...base.extraMetadata, version: storeVersion(pkg.version) },
   win: { ...win, target: [{ target: "appx", arch: ["x64"] }] },
   appx: {
     applicationId: "localagent",
