@@ -52,6 +52,7 @@ import { createDebouncer } from "./debounce.js";
 import { formatDoneLine } from "./doneLine.js";
 import { formatPerfBadge } from "./perfBadge.js";
 import { formatBackgroundBadge } from "./backgroundBadge.js";
+import { dataNoticeFor, type ModelDestination } from "./dataNotice.js";
 import { initCommandRulesPanel, refreshCommandRulesPanel } from "./commandRulesPanel.js";
 import { renderTodoList } from "./todoListView.js";
 import { initAboutPanel, openAboutPanel, closeAboutPanel, isAboutPanelOpen, setAboutWorkspaceText, setAboutHardwareText, type AboutPanelDeps } from "./aboutPanel.js";
@@ -384,6 +385,7 @@ const activeModelBadge = byId<HTMLDivElement>("active-model-badge");
 const usageBadge = byId<HTMLSpanElement>("usage-badge");
 const perfBadge = byId<HTMLSpanElement>("perf-badge");
 const backgroundBadge = byId<HTMLSpanElement>("background-badge");
+const dataNotice = byId<HTMLParagraphElement>("data-notice");
 const editSettingsBtn = byId<HTMLButtonElement>("edit-settings");
 const revertCheckpointBtn = byId<HTMLButtonElement>("revert-checkpoint");
 const downloadedModelsList = byId<HTMLUListElement>("downloaded-models-list");
@@ -777,6 +779,11 @@ function updateModelDependentFields() {
   customEmbeddedFields.hidden = modelSelect.value !== CUSTOM_EMBEDDED_VALUE;
   anthropicFields.hidden = !(modelSelect.value in ANTHROPIC_MODELS);
   freellmapiFields.hidden = modelSelect.value !== FREELLMAPI_VALUE;
+  const value = modelSelect.value;
+  const destination: ModelDestination = value in ANTHROPIC_MODELS ? "anthropic" : value in OPENAI_MODELS ? "openai" : value in GEMINI_MODELS ? "gemini" : value === FREELLMAPI_VALUE ? "router" : value === CUSTOM_SERVER_VALUE ? "custom-server" : "local";
+  const notice = dataNoticeFor(destination);
+  dataNotice.hidden = notice === null;
+  dataNotice.textContent = notice ?? "";
 }
 modelSelect.addEventListener("change", () => {
   updateModelDependentFields();

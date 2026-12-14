@@ -102,7 +102,7 @@
         <div id="about-panel" hidden role="dialog" aria-modal="true" aria-label="About">
           <div class="modal-card">
             <button id="about-close-x" class="modal-close-x" type="button" aria-label="Close">×</button>
-            <p>A local-first coding agent. Everything — the model, the file access, the shell commands — runs on this machine. Nothing is sent anywhere else, except an optional Google sign-in, which talks to Google's servers to confirm who you are.</p>
+            <p>A local-first coding agent. The model, the file access and the shell commands run on this machine. Data leaves the machine only when you choose it: a cloud model or a custom server receives your task and the files it reads; a web search or page fetch goes to that site; an optional Google or GitHub sign-in talks to that service; a local model is downloaded from Hugging Face once. There is no analytics and no account with us.</p>
             <dl>
               <dt>Embedded model cache</dt>
               <dd>~/.node-llama-cpp/models</dd>
@@ -112,6 +112,9 @@
               <dd id="about-hardware">Detecting…</dd>
             </dl>
             <a id="report-issue-link" href="#" target="_blank" rel="noopener">Report an issue…</a>
+            <a id="report-ai-link" href="https://github.com/lavuchandu169/localagent/issues/new?title=Inappropriate%20AI%20response&amp;body=What%20did%20the%20AI%20write%20that%20should%20not%20be%20there%3F%20(Do%20not%20paste%20private%20code%20or%20keys.)" target="_blank" rel="noopener">Report an inappropriate AI response…</a>
+            <p class="hint-text">Or write to hello@localagentapp.com. Reports are read and answered.</p>
+            <a id="privacy-link" href="https://localagentapp.com/#privacy" target="_blank" rel="noopener">Privacy policy</a>
             <button id="open-error-log" type="button">Open error log</button>
             <button id="about-close">Close</button>
           </div>
@@ -459,6 +462,7 @@
               <select id="model-select"></select>
             </label>
           </div>
+          <p id="data-notice" class="hint-text" role="status" hidden></p>
 
           <div id="external-fields" class="row" hidden>
             <label>
