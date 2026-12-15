@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("agent", {
   pickAttachments: (limit) => ipcRenderer.invoke("agent:pick-attachments", limit),
   listMentionFiles: (sessionId) => ipcRenderer.invoke("agent:list-mention-files", sessionId),
   listCachedModels: () => ipcRenderer.invoke("agent:list-cached-models"),
+  cachedModelSizes: () => ipcRenderer.invoke("agent:cached-model-sizes"),
   deleteCachedModel: (id) => ipcRenderer.invoke("agent:delete-cached-model", id),
   searchHfModels: (query) => ipcRenderer.invoke("agent:search-hf-models", query),
   cancelDownload: () => ipcRenderer.invoke("agent:cancel-download"),

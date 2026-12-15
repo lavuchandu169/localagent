@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { checkCachedModels, deleteModel } from "../../electron/modelCache.js";
+import { cachedModelSizes, checkCachedModels, deleteModel } from "../../electron/modelCache.js";
 import { DEFAULT_EMBEDDED_MODEL, EMBEDDED_MODELS, type EmbeddedModelId } from "../../models.js";
 
 let failures = 0;
@@ -64,6 +64,26 @@ async function runDeleteModelTests() {
   await fs.rm(dir, { recursive: true, force: true });
 }
 await runDeleteModelTests();
+
+console.log("\ncachedModelSizes:");
+async function runCachedModelSizesTests() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "localagent-modelsizes-test-"));
+  const modelPath = path.join(dir, "fake-model.gguf");
+  await fs.writeFile(modelPath, Buffer.alloc(1234));
+
+  const sizes = await cachedModelSizes(fakeResolve({ [DEFAULT_EMBEDDED_MODEL]: modelPath }));
+  check("reports the real byte size of a cached model", sizes[DEFAULT_EMBEDDED_MODEL] === 1234);
+  check("lists only cached models", Object.keys(sizes).length === 1);
+
+  const none = await cachedModelSizes(fakeResolve({}));
+  check("with nothing cached, the result is empty", Object.keys(none).length === 0);
+
+  const gone = await cachedModelSizes(fakeResolve({ [DEFAULT_EMBEDDED_MODEL]: path.join(dir, "missing.gguf") }));
+  check("a model whose file vanished is left out, not thrown", Object.keys(gone).length === 0);
+
+  await fs.rm(dir, { recursive: true, force: true });
+}
+await runCachedModelSizesTests();
 
 console.log(failures === 0 ? "\nAll tests passed." : `\n${failures} test(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);
