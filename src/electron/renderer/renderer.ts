@@ -186,6 +186,7 @@ interface AgentBridge {
   onEvent(callback: (sessionId: string, event: AgentEvent) => void): () => void;
   onDownloadProgress(callback: (status: DownloadProgress) => void): () => void;
   listCachedModels(): Promise<Record<string, boolean>>;
+  cachedModelSizes(): Promise<Record<string, number>>;
   deleteCachedModel(id: string): Promise<boolean>;
   searchHfModels(query: string): Promise<HfSearchResult>;
   cancelDownload(): Promise<void>;
@@ -880,7 +881,7 @@ function refreshEmbeddedModelLabels(cached: Record<string, boolean>): void {
 
 /** Populates the Settings panel's "Downloaded models" list — only models actually on disk, each with a Delete button. Re-fetches listCachedModels() fresh rather than trusting stale state, since this can be called after a delete or after a download completes elsewhere in the app. */
 async function refreshDownloadedModelsList(): Promise<void> {
-  const cached = await window.agent.listCachedModels();
+  const [cached, sizes] = await Promise.all([window.agent.listCachedModels(), window.agent.cachedModelSizes()]);
   refreshEmbeddedModelLabels(cached);
 
   downloadedModelsList.innerHTML = "";
@@ -891,7 +892,8 @@ async function refreshDownloadedModelsList(): Promise<void> {
     const info = EMBEDDED_MODELS[id];
     const item = document.createElement("li");
     const label = document.createElement("span");
-    label.textContent = `${info.name} — ${info.sizeNote}`;
+    const bytes = sizes[id];
+    label.textContent = typeof bytes === "number" ? `${info.name} — ${formatBytes(bytes)} on disk` : `${info.name} — ${info.sizeNote}`;
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.textContent = "Delete";

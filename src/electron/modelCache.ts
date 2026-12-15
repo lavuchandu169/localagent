@@ -26,6 +26,23 @@ export async function checkCachedModels(resolve: ResolveModelFile = defaultResol
   return result;
 }
 
+/** Real on-disk size in bytes of each downloaded curated model (only models that are cached and readable appear). Like checkCachedModels it never triggers a download. */
+export async function cachedModelSizes(resolve: ResolveModelFile = defaultResolveModelFile): Promise<Partial<Record<EmbeddedModelId, number>>> {
+  const ids = Object.keys(EMBEDDED_MODELS) as EmbeddedModelId[];
+  const sizes: Partial<Record<EmbeddedModelId, number>> = {};
+
+  for (const id of ids) {
+    try {
+      const modelPath = await resolve(EMBEDDED_MODELS[id].uri, { download: false });
+      sizes[id] = (await fs.stat(modelPath)).size;
+    } catch {
+      // not cached, or the file vanished between resolve and stat: leave it out
+    }
+  }
+
+  return sizes;
+}
+
 /**
  * Deletes a cached embedded model's file from disk, freeing the space it
  * took up. Lenient like the rest of this codebase's storage helpers
