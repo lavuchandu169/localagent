@@ -20,7 +20,7 @@ import type { SessionConfig, ResumePayload } from "./sessionRegistry.js";
 import { loadOrganization, saveOrganization, type Organization } from "../organization.js";
 import { runOrganizationInitiative } from "./organizationSession.js";
 import type { AgentEvent, AttachedImage, AttachedText, PermissionMode } from "../types.js";
-import { checkCachedModels, deleteModel } from "./modelCache.js";
+import { cachedModelSizes, checkCachedModels, deleteModel } from "./modelCache.js";
 import { MODEL_LOAD_FAILED_TEXT } from "../providers/embeddedLlama.js";
 import { searchHuggingFaceGgufModels } from "./modelSearch.js";
 import { isEmbeddedModelId } from "../models.js";
@@ -704,6 +704,7 @@ app.whenReady().then(async () => {
   );
 
   ipcMain.handle("agent:list-cached-models", () => checkCachedModels());
+  ipcMain.handle("agent:cached-model-sizes", () => cachedModelSizes());
 
   ipcMain.handle("agent:delete-cached-model", (_event, id: string) => {
     if (!isEmbeddedModelId(id)) return false;
