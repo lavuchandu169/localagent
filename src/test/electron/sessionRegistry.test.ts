@@ -20,12 +20,13 @@ import {
   respondPlan,
   getSessionIdsWithPendingApproval,
   withPendingApprovalEntries,
+  listVisibleSessions,
   getSessionOwnerEmail,
   isOwnerMatch,
   stopTask,
 } from "../../electron/sessionRegistry.js";
 import { MockProvider } from "../../providers/mockProvider.js";
-import { loadSessionRecord, listSessions, searchSessions, readPendingDeletes } from "../../sessionStore.js";
+import { loadSessionRecord, listSessions, searchSessions, readPendingDeletes, saveSession, type SessionRecord } from "../../sessionStore.js";
 import { DriveScopeError } from "../../cloudSync.js";
 import { groupDiffIntoSegments } from "../../diffUtil.js";
 import type { AgentEvent, ChatRequest, ChatResponse, HealthCheckResult, ModelProvider } from "../../types.js";
@@ -677,6 +678,33 @@ await (async () => {
 
     await cancelSession(registry, sessionId);
     await runPromise.catch(() => {});
+  }
+
+  console.log("\nlistVisibleSessions: history shows while signed out (the Google sign-in button is hidden, so nearly nobody is signed in):");
+  {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "localagent-visible-sessions-"));
+    const record = (id: string, title: string, ownerEmail: string | null): SessionRecord => ({
+      id, title, messages: [], events: [], createdAt: 1, updatedAt: 1, ownerEmail,
+      provider: null, mode: null, planFirst: false, checkpointHash: null, checkpointWorkspaceRoot: null, lastSyncCheckpoint: null,
+    });
+    await saveSession(dir, record("local-1", "fix the login bug", null));
+    await saveSession(dir, record("acct-1", "private account work", "me@example.com"));
+    const registry = createSessionRegistry(dir);
+
+    const signedOut = await listVisibleSessions(registry, dir, null);
+    check("signed out: the session made while signed out is listed", signedOut.some((e) => e.id === "local-1"));
+    check("signed out: another account's session is NOT listed", signedOut.every((e) => e.id !== "acct-1"));
+
+    const signedIn = await listVisibleSessions(registry, dir, "me@example.com");
+    check("signed in: that account's session is listed", signedIn.some((e) => e.id === "acct-1"));
+    check("signed in: a signed-out session is NOT listed", signedIn.every((e) => e.id !== "local-1"));
+
+    const found = await listVisibleSessions(registry, dir, null, "login");
+    check("signed out: a search finds the matching local session", found.length === 1 && found[0]!.id === "local-1");
+    const miss = await listVisibleSessions(registry, dir, null, "private");
+    check("signed out: a search never finds another account's session", miss.length === 0);
+
+    await fs.rm(dir, { recursive: true, force: true });
   }
 
   {
