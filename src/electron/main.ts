@@ -14,7 +14,7 @@ import os from "node:os";
 import fsPromises from "node:fs/promises";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createSessionRegistry, startSession, runTask, respondPermission, respondPlan, cancelSession, stopTask, removeSession, getLiveSessionSnapshot, updateLiveSessionSettings, getCheckpointHash, revertSessionCheckpoint, getSessionChanges, withPendingApprovalEntries, getSessionOwnerEmail, isOwnerMatch, reloadCommandRules } from "./sessionRegistry.js";
+import { createSessionRegistry, startSession, runTask, respondPermission, respondPlan, cancelSession, stopTask, removeSession, getLiveSessionSnapshot, updateLiveSessionSettings, getCheckpointHash, revertSessionCheckpoint, getSessionChanges, listVisibleSessions, getSessionOwnerEmail, isOwnerMatch, reloadCommandRules } from "./sessionRegistry.js";
 import { listAllowedCommands, removeAllowedCommand } from "../commandRules.js";
 import type { SessionConfig, ResumePayload } from "./sessionRegistry.js";
 import { loadOrganization, saveOrganization, type Organization } from "../organization.js";
@@ -33,7 +33,7 @@ import { loadGeminiSettings, saveGeminiSettings, resolveGeminiApiKey } from "./g
 import { loadMcpSettings, saveMcpSettings, type McpServerConfig } from "./mcpSettings.js";
 import { connectMcpServer, disconnectMcpServer, type McpConnection, type McpServerStatus } from "./mcpClient.js";
 import { adaptMcpTools, sanitizeMcpServerName, type McpToolCaller } from "../mcpToolAdapter.js";
-import { listSessions, searchSessions, loadSessionRecord, claimUnownedSessions } from "../sessionStore.js";
+import { loadSessionRecord, claimUnownedSessions } from "../sessionStore.js";
 import { reconcileSessions, DriveScopeError } from "../cloudSync.js";
 import { loadEnvFile } from "./loadEnvFile.js";
 import { isSecureStorageAvailable, electronStorageCrypto } from "./secureStorage.js";
@@ -909,20 +909,21 @@ app.whenReady().then(async () => {
     return isOwnerMatch(callerEmail, ownerEmail);
   }
 
-  // Session history is gated by the signed-in account: signed out (or no
-  // account ever stored) shows nothing, matching the app's per-account
-  // model rather than exposing every local session unconditionally.
+  // Session history follows the signed-in account: a signed-in user sees that
+  // account's sessions, and a signed-out user sees the sessions made while
+  // signed out (never another account's). It used to show nothing when signed
+  // out, but the Google sign-in button is hidden, so that hid all history.
   // withPendingApprovalEntries (correctness audit: session Medium #4;
   // final-review finding I4) merges live waitingForApproval state onto
   // the disk-backed list and synthesizes a row for a brand-new session
   // that has no disk record yet.
   ipcMain.handle("agent:list-sessions", async () => {
     const email = await getStoredEmail(authFilePath, storageCrypto);
-    return email ? withPendingApprovalEntries(registry, await listSessions(sessionsDir, email), email) : [];
+    return listVisibleSessions(registry, sessionsDir, email);
   });
   ipcMain.handle("agent:search-sessions", async (_event, query: string) => {
     const email = await getStoredEmail(authFilePath, storageCrypto);
-    return email ? withPendingApprovalEntries(registry, await searchSessions(sessionsDir, query, email), email, query) : [];
+    return listVisibleSessions(registry, sessionsDir, email, query);
   });
   ipcMain.handle("agent:load-session", async (_event, id: string) => {
     try {
