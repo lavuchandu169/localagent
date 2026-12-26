@@ -107,8 +107,8 @@ function sleep(ms: number): Promise<void> {
 console.log("renderAuthState:");
 {
   renderAuthState({ signedIn: false });
-  check("signed out hides the whole account area", authControl.hidden === true);
-  check("signed out keeps the Google sign-in row hidden (sign-in is hidden on purpose)", authSignedOut.hidden === true);
+  check("signed out shows the account area, so there is a Sign in button", authControl.hidden === false);
+  check("signed out shows the Google sign-in row", authSignedOut.hidden === false);
   check("the Apple placeholder button is gone", dom.window.document.getElementById("apple-sign-in") === null);
   check("signed out hides the signed-in section", authSignedIn.hidden === true);
 }
@@ -167,7 +167,7 @@ console.log("\nsignOutBtn click:");
   signOutBtn.dispatchEvent(new dom.window.Event("click"));
   await sleep(10);
   check("sign-out actually calls window.agent.signOut", signOutCalls === 1);
-  check("sign-out hides the account area again", authControl.hidden === true && authSignedIn.hidden === true);
+  check("after sign-out the Sign in button is shown again", authControl.hidden === false && authSignedOut.hidden === false && authSignedIn.hidden === true);
   check("sign-out refreshes the session sidebar via the injected callback", onSignedOutCalls === 1);
 }
 
