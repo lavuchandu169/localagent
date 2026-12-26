@@ -15,7 +15,7 @@ import { OpenAIProvider } from "../providers/openaiProvider.js";
 import { GeminiProvider } from "../providers/geminiProvider.js";
 import { FreellmapiProxyProvider } from "../providers/freellmapiProxy.js";
 import { isEmbeddedModelId } from "../models.js";
-import { saveSession, deleteSession, loadSessionRecord, addPendingDelete, removePendingDelete, type SessionRecord, type PersistedProviderConfig, type SessionIndexEntry } from "../sessionStore.js";
+import { saveSession, deleteSession, loadSessionRecord, listSessions, searchSessions, addPendingDelete, removePendingDelete, type SessionRecord, type PersistedProviderConfig, type SessionIndexEntry } from "../sessionStore.js";
 import { uploadSession as driveUploadSession, deleteRemoteSession as driveDeleteRemoteSession, DriveScopeError } from "../cloudSync.js";
 import type { AgentEvent, AttachedImage, AttachedText, ChatMessage, ModelProvider, PermissionMode, PermissionResponse, Tool } from "../types.js";
 import { isEphemeralStreamEvent } from "../types.js";
@@ -221,6 +221,18 @@ export function withPendingApprovalEntries(registry: SessionRegistry, entries: S
     flagged.push({ id, title, updatedAt: liveEntry.createdAt, ownerEmail: liveEntry.ownerEmail, waitingForApproval: true });
   }
   return flagged;
+}
+
+/**
+ * The session list the sidebar shows for whoever is signed in now. A signed-out
+ * user (email null) sees the sessions made while signed out, and a signed-in
+ * user sees that account's sessions. It used to return nothing when signed out.
+ * The Google sign-in button has been hidden since 2026-10-17, so almost nobody
+ * could sign in, and nobody saw any history.
+ */
+export async function listVisibleSessions(registry: SessionRegistry, sessionsDir: string, email: string | null, query?: string): Promise<SessionIndexEntryWithApproval[]> {
+  const entries = query ? await searchSessions(sessionsDir, query, email) : await listSessions(sessionsDir, email);
+  return withPendingApprovalEntries(registry, entries, email, query || undefined);
 }
 
 /** Mirrors the provider construction in cli.ts's --base-url branch. `signal` only matters for the embedded provider — it's the model download's cancellation handle; the other two providers make no download, so they simply ignore it. */
