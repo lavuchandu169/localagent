@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.247 — 2026-12-26
+
+- Show chat history while signed out
+
 ## v0.1.0-beta.246 — 2026-12-19
 
 - Downloaded models: real size on disk, and where models are stored
