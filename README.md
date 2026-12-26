@@ -97,7 +97,7 @@ Everything in this document is real. It works today. For the list of gaps, see [
 - **Session history.** Every finished task saves itself automatically. A sidebar lists past sessions and searches their full text. Resuming a session restores its full model context. It is not just a read-only transcript.
 - **MCP client support.** Connect local MCP servers: a GitHub server, a Postgres server, or any server that speaks the protocol. Their tools then appear next to the built-in tools.
 - **Organization.** Set up named roles and a backlog of initiatives, then run an initiative as a real session under that role's own model. See [Organization](#organization).
-- **Optional Google sign-in.** It gates nothing: the app works fully when you are signed out. When you sign in, the app turns on automatic backup to a hidden folder in your Google Drive. Your history then survives a reinstall, or a move to a new machine. The backup is filtered per account, the same as in any multi-user app. (This sign-in option is currently hidden from the UI. See the note at the top of [Google sign-in and cloud backup](#google-sign-in-and-cloud-backup).)
+- **Optional Google sign-in.** It gates nothing: the app works fully when you are signed out. When you sign in, the app turns on automatic backup to a hidden folder in your Google Drive. Your history then survives a reinstall, or a move to a new machine. The backup is filtered per account, the same as in any multi-user app.
 - **Auto-updates.** A new version downloads itself in the background. It then offers a one-click restart. If that cannot finish (expected before code-signing is in place), the app falls back to a manual download.
 
 ## Quick start
@@ -450,11 +450,11 @@ These are unsigned builds. There is no Apple Developer certificate and no Window
 
 This beta's macOS build supports Apple Silicon (arm64) only. Intel Mac (x64) support is not available yet.
 
-Google sign-in and Drive backup both work in the packaged installers, with no setup from you. The official `.dmg` and `.exe` downloads ship with a working Client ID built in. The UI to reach this sign-in is currently hidden. See the note under [Google sign-in and cloud backup](#google-sign-in-and-cloud-backup) below. The rest of that section describes how the feature works, once the UI is visible again. If you would rather use your own Google Cloud project, with your own quota and your own consent screen, the `.env` route described below still works, regardless of the UI's current state.
+Google sign-in and Drive backup both work in the packaged installers, with no setup from you. The official `.dmg` and `.exe` downloads ship with a working Client ID built in. The "Sign in with Google" button is at the top right of the window. If you would rather use your own Google Cloud project, with your own quota and your own consent screen, the `.env` route described below still works, regardless of the UI's current state.
 
 ### Google sign-in and cloud backup
 
-> **Currently hidden from the UI.** The "Sign in with Google" button, and the Settings panel's Google Sign-in section, are both temporarily hidden. Everything below describes how the feature works underneath; that part has not changed. There is just no visible button to reach it right now.
+> **Where to find it.** The "Sign in with Google" button is at the top right of the window. The Settings panel section for your own Client ID is hidden. To use your own Google Cloud project, use the `.env` method below.
 
 This sign-in is optional. It gates nothing: chat, tasks, and session history all work fully when you are signed out. When you sign in, the app also turns on automatic backup of your session history. It backs up to a private, hidden folder in your Google Drive (`drive.appdata`). This folder is invisible in your normal Drive UI, and it is scoped to this app only. Your history then survives a reinstall or a move to a new machine. The app filters history per signed-in account, the same as any multi-user app keeps your chats separate from others.
 

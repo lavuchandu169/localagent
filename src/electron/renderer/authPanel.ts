@@ -34,15 +34,15 @@ const authName = byId<HTMLSpanElement>("auth-name");
 const authError = byId<HTMLDivElement>("auth-error");
 
 /**
- * The Google sign-in button is hidden on purpose (since 2026-10-17), but a
- * sign-in saved before that still works in the background: it gives cloud
- * sync a Drive token and decides which sessions show. So the account area
- * appears only while someone is signed in, to give them a way to sign out.
- * The sign-in row stays hidden.
+ * Shows the account area in the header: the "Sign in with Google" button
+ * while signed out, and the name with a Sign out button while signed in.
+ * (The button was hidden from 2026-10-17 until the Google OAuth app was
+ * verified. History for a signed-out user is listed separately, in the main
+ * process, and does not depend on this button.)
  */
 export function renderAuthState(status: AuthStatus): void {
   authError.textContent = "";
-  authControl.hidden = !status.signedIn;
+  authControl.hidden = false;
   if (status.signedIn) {
     authSignedOut.hidden = true;
     authSignedIn.hidden = false;
@@ -55,7 +55,7 @@ export function renderAuthState(status: AuthStatus): void {
       authAvatar.textContent = status.name.slice(0, 1).toUpperCase();
     }
   } else {
-    authSignedOut.hidden = true;
+    authSignedOut.hidden = false;
     authSignedIn.hidden = true;
   }
 }
