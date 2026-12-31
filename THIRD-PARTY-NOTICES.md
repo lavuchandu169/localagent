@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-localagent is proprietary software (see [LICENSE](LICENSE)), but it is built on
+localagent is source-available software under the FSL-1.1-ALv2 license (see [LICENSE](LICENSE)), and it is built on
 253 open-source packages, listed below with their license text. All of
 localagent's own direct and transitive dependencies are permissively licensed (MIT,
 BSD, Apache-2.0, ISC, Unlicense, BlueOak-1.0.0, or the SIL Open Font License for the
