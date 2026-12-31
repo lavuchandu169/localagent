@@ -14,6 +14,10 @@ localagent gives you a real agent loop. The loop has a permission engine. It has
 
 Nothing leaves your machine, unless you choose a cloud model yourself.
 
+![Demo: a local 7B model fixes a failing test. The app shows the diff before it writes the change. One click reverts the task.](docs/assets/demo.gif)
+
+This demo is a real run on a Mac with a local 7B model. The parts where the model works are sped up.
+
 [![Latest release](https://img.shields.io/github/v/release/lavuchandu169/localagent?include_prereleases&label=release)](https://github.com/lavuchandu169/localagent/releases)
 [![CI](https://github.com/lavuchandu169/localagent/actions/workflows/ci.yml/badge.svg)](https://github.com/lavuchandu169/localagent/actions/workflows/ci.yml)
 [![License: FSL-1.1-ALv2](https://img.shields.io/badge/license-FSL--1.1--ALv2-blue)](LICENSE)
