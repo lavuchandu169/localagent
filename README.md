@@ -16,7 +16,7 @@ Nothing leaves your machine, unless you choose a cloud model yourself.
 
 [![Latest release](https://img.shields.io/github/v/release/lavuchandu169/localagent?include_prereleases&label=release)](https://github.com/lavuchandu169/localagent/releases)
 [![CI](https://github.com/lavuchandu169/localagent/actions/workflows/ci.yml/badge.svg)](https://github.com/lavuchandu169/localagent/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-proprietary-red)](LICENSE)
+[![License: FSL-1.1-ALv2](https://img.shields.io/badge/license-FSL--1.1--ALv2-blue)](LICENSE)
 ![Node](https://img.shields.io/badge/Node.js-339933?logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.5-3178C6?logo=typescript&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white)
@@ -678,6 +678,15 @@ The architecture is built, on purpose, to extend into all of this without a rewo
 
 ## License
 
-All rights reserved. See [`LICENSE`](LICENSE). The source is public to view, but it grants no license to use, copy, modify, or redistribute it. The prebuilt installers on the [Releases page](https://github.com/lavuchandu169/localagent/releases) are provided for personal use of the app, as distributed.
+localagent uses the [Functional Source License, Version 1.1, with an Apache 2.0 future license](LICENSE) (FSL-1.1-ALv2). This is a source-available license. It is not an open-source license that the Open Source Initiative has approved.
+
+- **You can:** use localagent for any purpose except a competing use. You can read the code, run it, change it, and share it. Using it at work, for client projects, and for study are all allowed.
+- **You cannot:** use it to make a product or service that competes with localagent, or that offers substantially similar functionality.
+- **In two years:** each release changes to the Apache License, Version 2.0. The change happens on the second anniversary of the date that release was first made available.
+- **Name:** the license does not give you rights to the name "localagent" or its logo.
+
+The prebuilt installers on the [Releases page](https://github.com/lavuchandu169/localagent/releases) and the Microsoft Store version use the same license. Code in versions that were published before this license was added stays under the "All rights reserved" notice they were published with.
+
+Models are not part of localagent. The app downloads each model from Hugging Face on request. The author of each model sets its license. Read the license of a model before you use it for work.
 
 localagent is built on open-source packages. Its own direct dependencies are all permissively licensed: MIT, BSD, Apache-2.0, ISC, Unlicense, BlueOak-1.0.0, or OFL for the bundled fonts. It also bundles [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) (MIT-licensed, vendored as a git submodule; see [Free-tier router](#free-tier-router-freellmapi)). That project's own dependency tree may include other license types. See [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) for the full list, including the vendored project's own dependencies and their license text. This file is regenerated automatically at build time, by `scripts/generate-third-party-notices.mjs`. It is never hand-edited.

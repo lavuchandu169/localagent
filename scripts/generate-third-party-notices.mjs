@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Writes THIRD-PARTY-NOTICES.md from the current production dependency
 // tree — same "derive it at build time, never hand-maintain it" pattern
-// as generate-whats-new.mjs. localagent's own license (see LICENSE) is
-// proprietary, but the app bundles ~200 permissively-licensed open-source
+// as generate-whats-new.mjs. localagent's own license (see LICENSE) is the
+// source-available FSL-1.1-ALv2, but the app bundles ~200 permissively-licensed open-source
 // packages (MIT/BSD/Apache/ISC/Unlicense/OFL for the 3 fonts) — every one
 // of those licenses requires reproducing its copyright notice and license
 // text when the software is redistributed, even packaged as a compiled
-// proprietary app. This file is how that requirement gets satisfied,
+// distributed app. This file is how that requirement gets satisfied,
 // regenerated fresh whenever the dependency tree changes rather than
 // drifting out of sync with a hand-maintained one.
 //
@@ -92,7 +92,7 @@ export async function buildNoticesMarkdown(packages, vendoredProjects = []) {
   const lines = [
     "# Third-Party Notices",
     "",
-    "localagent is proprietary software (see [LICENSE](LICENSE)), but it is built on",
+    "localagent is source-available software under the FSL-1.1-ALv2 license (see [LICENSE](LICENSE)), and it is built on",
     `${entries.length} open-source packages, listed below with their license text. All of`,
     "localagent's own direct and transitive dependencies are permissively licensed (MIT,",
     "BSD, Apache-2.0, ISC, Unlicense, BlueOak-1.0.0, or the SIL Open Font License for the",
