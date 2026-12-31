@@ -48,6 +48,7 @@ import { extractMentions, looksLikeFilePath } from "../mentions.js";
 import { shouldWireAutoUpdater, updateSource, wireAutoUpdater, type UpdateManager } from "./updateManager.js";
 import { isFreellmapiRunning, stopFreellmapiServer, setFreellmapiStorageCrypto } from "./freellmapiHost.js";
 import { isAllowedExternalUrl } from "./externalUrl.js";
+import { canRateOnStore, STORE_REVIEW_URL } from "./storeRating.js";
 import { registerFreellmapiIpc } from "./freellmapiIpc.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -744,6 +745,15 @@ app.whenReady().then(async () => {
       .catch(() => false);
     if (exists) shell.showItemInFolder(errorLogPath);
     else shell.openPath(path.dirname(errorLogPath));
+  });
+
+  // The Microsoft Store build shows a "Rate on Microsoft Store" button. The
+  // address is fixed in storeRating.ts, so the screen cannot choose what opens.
+  const storeState = { windowsStore: (process as NodeJS.Process & { windowsStore?: boolean }).windowsStore };
+  ipcMain.handle("agent:can-rate-on-store", () => canRateOnStore(storeState));
+  ipcMain.handle("agent:rate-on-store", async () => {
+    if (!canRateOnStore(storeState)) return;
+    await shell.openExternal(STORE_REVIEW_URL);
   });
 
   ipcMain.handle("agent:pick-workspace", async () => {

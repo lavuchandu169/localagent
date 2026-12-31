@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld("agent", {
   getDiagnostics: () => ipcRenderer.invoke("agent:diagnostics"),
   logRendererError: (entry) => ipcRenderer.invoke("agent:log-renderer-error", entry),
   openErrorLog: () => ipcRenderer.invoke("agent:open-error-log"),
+  canRateOnStore: () => ipcRenderer.invoke("agent:can-rate-on-store"),
+  rateOnStore: () => ipcRenderer.invoke("agent:rate-on-store"),
   loadOrganization: (workspaceRoot) => ipcRenderer.invoke("organization:load", workspaceRoot),
   saveOrganization: (workspaceRoot, org) => ipcRenderer.invoke("organization:save", workspaceRoot, org),
   runInitiative: (workspaceRoot, initiativeId) => ipcRenderer.invoke("organization:run-initiative", workspaceRoot, initiativeId),
