@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.249 — 2026-12-31
+
+- README: add a short demo of a local model fixing a failing test
+
 ## v0.1.0-beta.248 — 2026-12-31
 
 - License: switch to FSL-1.1-ALv2 (source-available)
