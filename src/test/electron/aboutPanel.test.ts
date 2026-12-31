@@ -21,9 +21,18 @@ const dom = new JSDOM(html, { url: "https://example.com/" });
 (globalThis as any).document = dom.window.document;
 
 let openErrorLogCalls = 0;
+let rateOnStoreCalls = 0;
+let storeBuild: boolean | "throws" = false;
 (dom.window as any).agent = {
   openErrorLog: async () => {
     openErrorLogCalls++;
+  },
+  canRateOnStore: async () => {
+    if (storeBuild === "throws") throw new Error("ipc failed");
+    return storeBuild;
+  },
+  rateOnStore: async () => {
+    rateOnStoreCalls++;
   },
 };
 
@@ -37,6 +46,7 @@ const aboutClose = dom.window.document.getElementById("about-close") as any;
 const aboutCloseX = dom.window.document.getElementById("about-close-x") as any;
 const openErrorLogBtn = dom.window.document.getElementById("open-error-log") as any;
 const reportIssueLink = dom.window.document.getElementById("report-issue-link") as any;
+const rateOnStoreBtn = dom.window.document.getElementById("rate-on-store") as any;
 
 initAboutPanel({
   closeOtherFullScreenModals: () => true,
@@ -66,6 +76,7 @@ console.log("initial state (from the real index.html markup):");
 {
   check("the panel starts hidden, per index.html's own `hidden` attribute", !isAboutPanelOpen());
   check("the toggle starts with aria-expanded=false, per index.html", aboutToggle.getAttribute("aria-expanded") === "false");
+  check("the Rate on Microsoft Store button starts hidden, per index.html", rateOnStoreBtn.hidden === true);
 }
 
 console.log("\nopenAboutPanel:");
@@ -129,6 +140,41 @@ console.log("\nclose buttons and backdrop click:");
   aboutPanel.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   fireAnimationEnd();
   check("clicking the dimmed backdrop itself does close the panel", !isAboutPanelOpen());
+}
+
+console.log("\nRate on Microsoft Store button:");
+{
+  const deps = { closeOtherFullScreenModals: () => true, buildReportIssueUrl: async () => "https://x" };
+  const closeAbout = () => { closeAboutPanel(); fireAnimationEnd(); };
+  if (isAboutPanelOpen()) closeAbout();
+
+  storeBuild = false;
+  openAboutPanel(deps);
+  await sleep(10);
+  check("stays hidden outside the Store build", rateOnStoreBtn.hidden === true);
+  closeAbout();
+
+  storeBuild = true;
+  openAboutPanel(deps);
+  await sleep(10);
+  check("shows in the Store build", rateOnStoreBtn.hidden === false);
+  rateOnStoreBtn.click();
+  await sleep(10);
+  check("clicking it calls window.agent.rateOnStore once", rateOnStoreCalls === 1);
+  closeAbout();
+
+  storeBuild = false;
+  openAboutPanel(deps);
+  await sleep(10);
+  check("hides again if a later check says it is not the Store build", rateOnStoreBtn.hidden === true);
+  closeAbout();
+
+  storeBuild = "throws";
+  rateOnStoreBtn.hidden = false;
+  openAboutPanel(deps);
+  await sleep(10);
+  check("hides the button if the check fails", rateOnStoreBtn.hidden === true);
+  closeAbout();
 }
 
 console.log("\nopen-error-log button:");

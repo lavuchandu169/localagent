@@ -194,6 +194,10 @@ interface AgentBridge {
   getDiagnostics(): Promise<{ appVersion: string; platform: string; osRelease: string; arch: string }>;
   logRendererError(entry: { kind: string; message: string; stack?: string }): Promise<void>;
   openErrorLog(): Promise<void>;
+  /** True only in the Microsoft Store build. */
+  canRateOnStore(): Promise<boolean>;
+  /** Opens the Store review page for this app. Does nothing outside the Store build. */
+  rateOnStore(): Promise<void>;
   googleSignIn(): Promise<SignInResult>;
   githubConnect(): Promise<{ login: string } | { error: string }>;
   githubStatus(): Promise<{ connected: true; login: string } | { connected: false }>;

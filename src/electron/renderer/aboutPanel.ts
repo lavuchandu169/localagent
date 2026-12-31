@@ -21,6 +21,7 @@ const aboutClose = byId<HTMLButtonElement>("about-close");
 const aboutCloseX = byId<HTMLButtonElement>("about-close-x");
 const reportIssueLink = byId<HTMLAnchorElement>("report-issue-link");
 const openErrorLogBtn = byId<HTMLButtonElement>("open-error-log");
+const rateOnStoreBtn = byId<HTMLButtonElement>("rate-on-store");
 const aboutWorkspace = byId<HTMLSpanElement>("about-workspace");
 const aboutHardware = byId<HTMLSpanElement>("about-hardware");
 
@@ -60,6 +61,11 @@ export function openAboutPanel(deps: AboutPanelDeps): void {
     .buildReportIssueUrl()
     .then((url) => (reportIssueLink.href = url))
     .catch((err) => console.error("[about] buildReportIssueUrl failed:", err));
+  // The rating button exists only in the Microsoft Store build; elsewhere it stays hidden.
+  void window.agent
+    .canRateOnStore()
+    .then((canRate) => (rateOnStoreBtn.hidden = !canRate))
+    .catch(() => (rateOnStoreBtn.hidden = true));
   aboutClose.focus(); // moves focus into the panel, so a keyboard/screen-reader user actually lands on its content
 }
 
@@ -85,5 +91,8 @@ export function initAboutPanel(deps: AboutPanelDeps): void {
   });
   openErrorLogBtn.addEventListener("click", () => {
     void window.agent.openErrorLog();
+  });
+  rateOnStoreBtn.addEventListener("click", () => {
+    void window.agent.rateOnStore();
   });
 }
