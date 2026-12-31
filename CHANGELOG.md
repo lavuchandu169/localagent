@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.250 — 2026-12-31
+
+- Add a Rate on Microsoft Store button to the About panel in the Store build
+
 ## v0.1.0-beta.249 — 2026-12-31
 
 - README: add a short demo of a local model fixing a failing test
