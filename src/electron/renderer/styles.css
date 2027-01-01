@@ -50,12 +50,14 @@
 :root {
   color-scheme: dark;
 
-  --bg: #17140f;
-  --bg-panel: #1c1811;
-  --bg-raised: #201b13;
-  --border: #0f0d09;
-  --text: #d8d2c2;
-  --text-dim: #8a8270;
+  --bg: #15130f;
+  --bg-panel: #1b1813;
+  --bg-raised: #25211a;
+  /* A visible hairline: one step lighter than the raised surface. The old
+     value was darker than the background, so panels had no edge at all. */
+  --border: #332d23;
+  --text: #ddd7c8;
+  --text-dim: #9d9580;
   --accent: #c15f3c;
   --accent-text: #e08a66; /* the accent as text on the panel background: the plain accent is too dim for small text */
   --accent-contrast: #0b0906;
@@ -86,15 +88,74 @@
 
   --font-sans: "Public Sans", -apple-system, "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", monospace;
+
+  /* Shape and depth. Controls, cards and dialogs each get their own radius
+     step instead of one 5px radius on everything. */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-pop: 0 18px 50px rgba(0, 0, 0, 0.55);
+  --ring: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* Studio: neutral cool greys, one violet accent and the system UI font. The
+   default theme. Every pairing checked against WCAG AA like the others. */
+:root[data-theme="studio-dark"] {
+  --bg: #1b1b1f;
+  --bg-panel: #232328;
+  --bg-raised: #2d2d34;
+  --border: #383840;
+  --text: #e8e8ec;
+  --text-dim: #a2a2ae;
+  --accent: #6d5ce8;
+  --accent-text: #aa9eff;
+  --accent-contrast: #ffffff;
+  --warn: #e0a83a;
+  --danger: #f2605a;
+  --on-danger: #1a0a0a;
+  --success: #4cc26a;
+  --info: #62a8ff;
+  --statusbar-bg: transparent;
+  --statusbar-text: var(--text-dim);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+}
+
+:root[data-theme="studio-light"] {
+  color-scheme: light;
+
+  --bg: #f6f6f8;
+  --bg-panel: #ffffff;
+  --bg-raised: #ececf0;
+  --border: #dadae0;
+  --text: #1c1c21;
+  --text-dim: #5f5f6b;
+  --accent: #5b46d6;
+  --accent-text: #5b46d6;
+  --accent-contrast: #ffffff;
+  --warn: #b45309;
+  --danger: #dc2626;
+  --on-danger: #ffffff;
+  --success: #15803d;
+  --info: #2563eb;
+  --statusbar-bg: transparent;
+  --statusbar-text: var(--text-dim);
+  --diff-added: #15803d;
+  --diff-added-bg: rgba(21, 128, 61, 0.12);
+  --diff-removed: #b91c1c;
+  --diff-removed-bg: rgba(185, 28, 28, 0.12);
+  --shadow-card: 0 1px 2px rgba(28, 28, 33, 0.08);
+  --shadow-pop: 0 18px 50px rgba(28, 28, 33, 0.22);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
 }
 
 :root[data-theme="mono-ink"] {
-  --bg: #121212;
-  --bg-panel: #171717;
-  --bg-raised: #1c1c1c;
-  --border: #050505;
-  --text: #d4d4d4;
-  --text-dim: #8e8e8e;
+  --bg: #111111;
+  --bg-panel: #181818;
+  --bg-raised: #222222;
+  --border: #303030;
+  --text: #dcdcdc;
+  --text-dim: #9a9a9a;
   --accent: #7fb8a0;
   --accent-text: #7fb8a0;
   --accent-contrast: #0d1512;
@@ -111,9 +172,9 @@
   /* True black only for the base layer — panels/raised surfaces need to be
      a shade lighter than #000 to read as "raised" at all against it, the
      same reason mono-ink's own panel/raised shades sit above its bg. */
-  --bg-panel: #0a0a0a;
-  --bg-raised: #121212;
-  --border: #1a1a1a;
+  --bg-panel: #0c0c0c;
+  --bg-raised: #171717;
+  --border: #2a2a2a;
   --text: #e8e8e8;
   --text-dim: #8a8a8a;
   --accent: #b89cfb;
@@ -131,9 +192,9 @@
   color-scheme: light;
 
   --bg: #ffffff;
-  --bg-panel: #f6f5f3;
-  --bg-raised: #ececea;
-  --border: #d9d6d0;
+  --bg-panel: #f7f6f4;
+  --bg-raised: #efeeeb;
+  --border: #dedad3;
   --text: #1f1c17;
   --text-dim: #6b6558;
   --accent: #ac4e2d;
@@ -154,6 +215,8 @@
   --diff-added-bg: rgba(21, 128, 61, 0.12);
   --diff-removed: #b91c1c;
   --diff-removed-bg: rgba(185, 28, 28, 0.12);
+  --shadow-card: 0 1px 2px rgba(31, 28, 23, 0.08);
+  --shadow-pop: 0 18px 50px rgba(31, 28, 23, 0.22);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -192,6 +255,7 @@ body {
   font-size: 13px;
   height: 100vh;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 #app-shell {
@@ -941,10 +1005,18 @@ summary:focus-visible {
   color: var(--warn);
   word-break: break-all;
 }
+/* Each settings group is its own card on the dialog's canvas, so a long
+   page reads as separate topics instead of one run of text between rules. */
 .panel-section {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  padding: 18px 20px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.panel-section:first-of-type {
+  margin-top: 0;
 }
 /* Descendant selector (not scoped to .panel-section) so it also covers a
    modal's first/unwrapped heading — e.g. Settings' "Appearance" section,
@@ -953,7 +1025,9 @@ summary:focus-visible {
    as every section after it. */
 .modal-card h3 {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
   color: var(--text);
 }
 
@@ -972,11 +1046,11 @@ summary:focus-visible {
   /* Extra top padding reserves a clear strip for .modal-close-x — About's
      opening paragraph runs full-width and would otherwise wrap directly
      under it. */
-  padding: 44px 24px 20px;
-  border-radius: 8px;
-  background: var(--bg-panel);
+  padding: 44px 28px 28px;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
   border: 1px solid var(--border);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-pop);
   animation: modal-in 180ms ease-out;
 }
 
@@ -986,10 +1060,11 @@ summary:focus-visible {
    (wired in renderer.ts) covers closing after scrolling past this. */
 .modal-close-x {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 28px;
-  height: 28px;
+  top: 14px;
+  right: 14px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
   padding: 0;
   display: flex;
   align-items: center;
@@ -1387,10 +1462,9 @@ section {
 label {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-dim);
   /* A row's flex item defaults to min-width:auto, so a <select> with a long
      option label (e.g. "Qwen2.5-Coder 1.5B Instruct — fastest, lowest
@@ -1421,15 +1495,25 @@ button {
   background: var(--bg-raised);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 6px 8px;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 select:hover,
 input:hover,
 textarea:hover {
-  border-color: var(--text-dim);
+  border-color: color-mix(in srgb, var(--text-dim) 55%, var(--border));
+}
+
+/* Text fields show focus with a soft ring inside their own edge, not a
+   hard outline floating outside it. */
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
 }
 
 button {
@@ -1445,8 +1529,8 @@ button {
 }
 
 button:hover:not(:disabled) {
-  border-color: var(--text-dim);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--text-dim) 55%, var(--border));
+  background: color-mix(in srgb, var(--text) 7%, var(--bg-raised));
 }
 
 button:active:not(:disabled) {
@@ -1457,11 +1541,14 @@ button:active:not(:disabled) {
 button.primary {
   background: var(--accent);
   color: var(--accent-contrast);
-  border: none;
+  border: 1px solid transparent;
   font-weight: 600;
+  box-shadow: var(--shadow-card);
 }
 
 button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: transparent;
   filter: brightness(1.1);
 }
 
@@ -2847,4 +2934,585 @@ label .hint-text {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+/* ==========================================================================
+ * Design refresh
+ *
+ * Rounded surfaces with a visible edge, sentence-case labels, a pill-shaped
+ * tab strip and a single centered content column. It only changes how the
+ * existing elements look: every id, class and layout hook above is kept.
+ * ========================================================================== */
+
+/* --- Left rail and sessions sidebar ---------------------------------- */
+
+#activity-bar {
+  width: 48px;
+  gap: 6px;
+  padding-top: 12px;
+}
+
+.activity-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+}
+
+.activity-icon:hover {
+  background: var(--bg-raised);
+  transform: none;
+}
+
+/* The open panel is marked with a filled chip, not a bar on one edge. */
+.activity-icon[aria-expanded="true"],
+.activity-icon[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--bg-raised);
+  border-left: none;
+  border-radius: var(--radius-md);
+}
+
+#sidebar {
+  width: 232px;
+  gap: 10px;
+  padding: 14px 0 10px;
+}
+
+#sidebar-header {
+  padding: 0 14px;
+}
+
+#sidebar-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+#new-session-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+}
+
+#session-search {
+  font-size: 12px;
+  padding: 7px 12px;
+  margin: 0 12px;
+  width: calc(100% - 24px);
+  background: var(--bg);
+}
+
+#session-list {
+  padding: 0 8px;
+  gap: 2px;
+}
+
+#session-list-empty {
+  font-size: 12px;
+  padding: 10px 8px;
+  max-width: none;
+}
+
+.session-item {
+  border-radius: var(--radius-sm);
+  padding: 5px 6px 5px 10px;
+  border-left: none;
+}
+
+.session-item.active {
+  background: var(--bg-raised);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.session-item-label {
+  font-size: 12.5px;
+  padding: 4px 0;
+}
+
+/* --- Header and tab strip -------------------------------------------- */
+
+#app-header {
+  padding: 9px 16px;
+  background: var(--bg);
+  border-bottom: none;
+}
+
+#brand-name {
+  font-size: 13px;
+  letter-spacing: -0.005em;
+}
+
+#brand-mark {
+  width: 20px;
+  height: 20px;
+}
+
+#tab-strip {
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  padding: 0 12px 8px;
+  gap: 4px;
+}
+
+#tab-strip-list {
+  gap: 4px;
+}
+
+.tab-strip-item {
+  padding: 6px 10px 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  max-width: 200px;
+}
+
+.tab-strip-item:hover {
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+.tab-strip-item.active {
+  background: var(--bg-raised);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+#tab-strip-new {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 16px;
+}
+
+#tab-strip-new:hover:not([disabled]) {
+  background: var(--bg-raised);
+  transform: none;
+}
+
+/* --- Setup form as one centered card --------------------------------- */
+
+#setup {
+  background: var(--bg);
+  border-bottom: none;
+  padding: 20px 16px 8px;
+}
+
+#setup-card {
+  width: min(820px, 100%);
+  margin: 0 auto;
+  padding: 20px 22px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+#setup-card .row {
+  margin-bottom: 14px;
+  align-items: flex-start;
+}
+
+#setup-card .row:last-child {
+  margin-bottom: 0;
+}
+
+#setup-card .hint-text {
+  max-width: none;
+  line-height: 1.5;
+}
+
+#setup-card .row > .hint-text {
+  flex: 1;
+}
+
+#setup-card select,
+#setup-card input[type="text"] {
+  background: var(--bg);
+}
+
+#choose-workspace {
+  flex-shrink: 0;
+}
+
+#workspace-path {
+  align-self: center;
+  font-size: 12px;
+}
+
+#start-session {
+  padding: 9px 22px;
+  border-radius: var(--radius-md);
+}
+
+#plan-first-label {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+/* --- Conversation and composer --------------------------------------- */
+
+#run {
+  background: var(--bg);
+  padding-bottom: 6px;
+}
+
+#composer-row {
+  background: var(--bg-panel);
+  border-radius: 20px;
+  padding: 9px 12px;
+  box-shadow: var(--shadow-card);
+}
+
+#composer-row:focus-within {
+  background: var(--bg-panel);
+}
+
+#run-task,
+#stop-task {
+  border-radius: 14px;
+  padding: 8px 18px;
+}
+
+#attach-file:hover:not(:disabled) {
+  background: var(--bg-raised);
+}
+
+.example-prompt-chip {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 8px 16px;
+}
+
+.log-task {
+  background: var(--bg-raised);
+  border-radius: 16px 16px 4px 16px;
+  padding: 11px 16px;
+}
+
+#event-log {
+  gap: 20px;
+}
+
+#welcome-title {
+  font-size: 28px;
+  letter-spacing: -0.015em;
+}
+
+/* Tool activity reads as quiet cards instead of a bare bar on the left. */
+.tool-card {
+  padding: 9px 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.tool-card-full {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.plan-card {
+  background: var(--bg-panel);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.plan-card-header {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
+.diff-view {
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.permission-prompt {
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.permission-prompt::before {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.permission-prompt button {
+  padding: 5px 14px;
+  border-radius: var(--radius-sm);
+}
+
+.permission-prompt .approve-btn,
+.permission-prompt .deny-btn,
+.permission-prompt .remember-btn {
+  border-radius: var(--radius-sm);
+}
+
+.markdown-code-block {
+  border-radius: var(--radius-md);
+}
+
+/* --- Dialogs ---------------------------------------------------------- */
+
+#onboarding-modal,
+#whats-new-modal {
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  padding: 28px;
+}
+
+#onboarding-overlay,
+#whats-new-overlay {
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+#command-palette-card {
+  padding: 16px;
+  border-radius: var(--radius-lg);
+}
+
+#command-palette-input {
+  padding: 11px 14px;
+  font-size: 14px;
+  background: var(--bg-panel);
+}
+
+#command-palette-results {
+  margin-top: 8px;
+}
+
+#command-palette-results li + li {
+  border-top: none;
+}
+
+#command-palette-results .command-palette-option {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+}
+
+.mcp-server-row,
+.organization-row {
+  padding: 10px 14px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+#about-panel dl {
+  gap: 8px 16px;
+  padding: 14px 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+#settings-panel input,
+#settings-panel select {
+  margin-top: 0;
+}
+
+#settings-panel .hint-text {
+  max-width: 560px;
+  line-height: 1.5;
+}
+
+#settings-panel hr {
+  display: none;
+}
+
+#custom-embedded-search-results {
+  border-radius: var(--radius-md);
+}
+
+/* --- Bars and badges --------------------------------------------------- */
+
+#update-banner {
+  border-radius: var(--radius-md);
+  margin: 8px 16px 0;
+}
+
+#status-bar {
+  padding: 4px 20px 10px;
+}
+
+#download-bar-track {
+  border-radius: 999px;
+}
+
+#download-bar-fill {
+  border-radius: 999px;
+}
+
+/* Dialog titles and the stacked controls inside settings cards. */
+.modal-card h2 {
+  margin: 0 0 14px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.modal-card > p,
+.modal-card .hint-text {
+  line-height: 1.5;
+}
+
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.panel-section > * {
+  margin: 0;
+}
+
+.panel-section > .row,
+.panel-section > p,
+.panel-section > .hint-text,
+.panel-section > label {
+  align-self: stretch;
+}
+
+.panel-section > .row {
+  flex-wrap: wrap;
+}
+
+#mcp-servers-panel button,
+#about-panel button,
+#organization-panel > .modal-card > button:not(.modal-close-x) {
+  margin-top: 6px;
+}
+
+#command-palette-input {
+  padding-right: 44px;
+}
+
+#command-palette-card .modal-close-x {
+  top: 22px;
+  right: 22px;
+}
+
+/* .panel-section's own display is author-origin and would beat the UA
+   [hidden] rule, so a hidden section (e.g. Google sign-in) must say so. */
+.panel-section[hidden] {
+  display: none;
+}
+
+/* The composer's pill shows focus; the textarea inside must not draw a second
+   ring (the general text-field focus style above would otherwise add one). */
+#run textarea:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* A long model name truncates instead of pushing the buttons off the edge. */
+#status-bar #active-model-badge {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#status-bar #edit-settings,
+#status-bar #view-changes,
+#status-bar #revert-checkpoint {
+  flex-shrink: 0;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+
+/* --- Links that act like buttons ---------------------------------------
+ * A link that opens a page on its own line (About, Settings, the update
+ * banner, "Get key") is drawn as a button, so it reads as something to
+ * click. It is still a real <a>, so the existing click handlers, the
+ * external-URL allowlist and keyboard behavior are unchanged. Links inside
+ * a sentence stay plain text links. */
+a.link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+a.link-button::after {
+  content: "\2197";
+  font-size: 12px;
+  color: var(--accent-text);
+}
+
+a.link-button:hover {
+  text-decoration: none;
+  filter: none;
+  border-color: color-mix(in srgb, var(--text-dim) 55%, var(--border));
+  background: color-mix(in srgb, var(--text) 7%, var(--bg-raised));
+}
+
+a.link-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#about-panel a.link-button {
+  margin: 0 8px 10px 0;
+}
+
+#update-banner-link.link-button {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.freellmapi-provider-row > a.link-button {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+#github-device-code a.link-button {
+  margin-left: 4px;
+}
+
+#about-panel button:not(.modal-close-x) {
+  margin-right: 8px;
+}
+
+/* Downloaded models: the name and its Delete button sit on one row with a gap. */
+#downloaded-models-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  align-self: stretch;
+}
+
+#downloaded-models-list li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0;
+  color: var(--text-dim);
 }

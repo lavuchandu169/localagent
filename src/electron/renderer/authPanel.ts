@@ -142,6 +142,7 @@ export function initAuthPanel(deps: AuthPanelDeps): void {
       githubDeviceCodeEl.appendChild(document.createTextNode(" at "));
       if (isAllowedExternalUrl(code.verificationUri)) {
         const link = document.createElement("a");
+        link.className = "link-button";
         link.href = code.verificationUri;
         link.target = "_blank";
         link.rel = "noopener";
