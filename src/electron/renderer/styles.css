@@ -3516,3 +3516,37 @@ a.link-button:focus-visible {
   padding: 8px 0;
   color: var(--text-dim);
 }
+
+/* --- MCP server dialog ------------------------------------------------
+ * The list and the add form stack their parts with a steady gap instead of
+ * letting the controls touch each other. */
+#mcp-servers-list-view,
+#mcp-servers-form-view {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+#mcp-servers-list-view[hidden],
+#mcp-servers-form-view[hidden] {
+  display: none;
+}
+
+#mcp-servers-list-view > #mcp-servers-list,
+#mcp-servers-form-view > label {
+  align-self: stretch;
+}
+
+#mcp-servers-form-view > .row {
+  margin: 0;
+}
+
+#mcp-servers-panel #mcp-servers-close {
+  margin-top: 18px;
+}
+
+#mcp-servers-panel .error-text:empty,
+#mcp-servers-panel #mcp-server-test-result:empty {
+  display: none;
+}
