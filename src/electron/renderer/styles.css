@@ -99,6 +99,56 @@
   --ring: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
+/* Studio: neutral cool greys, one violet accent and the system UI font. The
+   default theme. Every pairing checked against WCAG AA like the others. */
+:root[data-theme="studio-dark"] {
+  --bg: #1b1b1f;
+  --bg-panel: #232328;
+  --bg-raised: #2d2d34;
+  --border: #383840;
+  --text: #e8e8ec;
+  --text-dim: #a2a2ae;
+  --accent: #6d5ce8;
+  --accent-text: #aa9eff;
+  --accent-contrast: #ffffff;
+  --warn: #e0a83a;
+  --danger: #f2605a;
+  --on-danger: #1a0a0a;
+  --success: #4cc26a;
+  --info: #62a8ff;
+  --statusbar-bg: transparent;
+  --statusbar-text: var(--text-dim);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+}
+
+:root[data-theme="studio-light"] {
+  color-scheme: light;
+
+  --bg: #f6f6f8;
+  --bg-panel: #ffffff;
+  --bg-raised: #ececf0;
+  --border: #dadae0;
+  --text: #1c1c21;
+  --text-dim: #5f5f6b;
+  --accent: #5b46d6;
+  --accent-text: #5b46d6;
+  --accent-contrast: #ffffff;
+  --warn: #b45309;
+  --danger: #dc2626;
+  --on-danger: #ffffff;
+  --success: #15803d;
+  --info: #2563eb;
+  --statusbar-bg: transparent;
+  --statusbar-text: var(--text-dim);
+  --diff-added: #15803d;
+  --diff-added-bg: rgba(21, 128, 61, 0.12);
+  --diff-removed: #b91c1c;
+  --diff-removed-bg: rgba(185, 28, 28, 0.12);
+  --shadow-card: 0 1px 2px rgba(28, 28, 33, 0.08);
+  --shadow-pop: 0 18px 50px rgba(28, 28, 33, 0.22);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+}
+
 :root[data-theme="mono-ink"] {
   --bg: #111111;
   --bg-panel: #181818;
