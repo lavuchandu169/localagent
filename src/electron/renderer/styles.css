@@ -3436,3 +3436,83 @@ label .hint-text {
   white-space: nowrap;
   border-radius: var(--radius-sm);
 }
+
+/* --- Links that act like buttons ---------------------------------------
+ * A link that opens a page on its own line (About, Settings, the update
+ * banner, "Get key") is drawn as a button, so it reads as something to
+ * click. It is still a real <a>, so the existing click handlers, the
+ * external-URL allowlist and keyboard behavior are unchanged. Links inside
+ * a sentence stay plain text links. */
+a.link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+a.link-button::after {
+  content: "\2197";
+  font-size: 12px;
+  color: var(--accent-text);
+}
+
+a.link-button:hover {
+  text-decoration: none;
+  filter: none;
+  border-color: color-mix(in srgb, var(--text-dim) 55%, var(--border));
+  background: color-mix(in srgb, var(--text) 7%, var(--bg-raised));
+}
+
+a.link-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#about-panel a.link-button {
+  margin: 0 8px 10px 0;
+}
+
+#update-banner-link.link-button {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.freellmapi-provider-row > a.link-button {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+#github-device-code a.link-button {
+  margin-left: 4px;
+}
+
+#about-panel button:not(.modal-close-x) {
+  margin-right: 8px;
+}
+
+/* Downloaded models: the name and its Delete button sit on one row with a gap. */
+#downloaded-models-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  align-self: stretch;
+}
+
+#downloaded-models-list li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0;
+  color: var(--text-dim);
+}

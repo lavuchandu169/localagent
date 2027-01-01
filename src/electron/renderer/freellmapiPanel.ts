@@ -208,7 +208,8 @@ function renderProviders(providers: ProviderRow[], keysByPlatform: Map<string, K
     const signupUrl = PROVIDER_SIGNUP_URLS[provider.platform];
     if (signupUrl && !provider.keyless && !provider.configured) {
       const link = document.createElement("a");
-      link.textContent = "Get key →";
+      link.className = "link-button";
+      link.textContent = "Get key";
       link.href = "#";
       link.addEventListener("click", (e) => {
         e.preventDefault();
