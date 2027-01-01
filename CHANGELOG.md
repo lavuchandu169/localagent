@@ -3,6 +3,10 @@
 All notable changes to localagent are documented here, newest first. Every
 entry corresponds to a tagged [GitHub Release](https://github.com/lavuchandu169/localagent/releases).
 
+## v0.1.0-beta.252 — 2027-01-01
+
+- Give the MCP server dialog a steady gap between its controls
+
 ## v0.1.0-beta.251 — 2027-01-01
 
 - Restyle the app UI: Studio themes, cards, pill tabs, link buttons
