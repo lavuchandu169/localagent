@@ -223,17 +223,19 @@
         <div id="settings-panel" hidden role="dialog" aria-modal="true" aria-label="Settings">
           <div class="modal-card">
             <button id="settings-close-x" class="modal-close-x" type="button" aria-label="Close">×</button>
-            <h3 aria-level="2">Appearance</h3>
-            <p>Pick the color theme.</p>
-            <label>
-              Theme
-              <select id="theme-select">
-                <option value="warm-dark">Warm Dark</option>
-                <option value="mono-ink">Mono Ink</option>
-                <option value="oled-black">OLED Black</option>
-                <option value="light">Light</option>
-              </select>
-            </label>
+            <div class="panel-section">
+              <h3 aria-level="2">Appearance</h3>
+              <p>Pick the color theme.</p>
+              <label>
+                Theme
+                <select id="theme-select">
+                  <option value="warm-dark">Warm Dark</option>
+                  <option value="mono-ink">Mono Ink</option>
+                  <option value="oled-black">OLED Black</option>
+                  <option value="light">Light</option>
+                </select>
+              </label>
+            </div>
 
             <div class="panel-section">
               <h3 aria-level="2">Updates</h3>
@@ -453,78 +455,80 @@
         </div>
 
         <section id="setup">
-          <div class="row">
-            <button id="choose-workspace">Choose workspace…</button>
-            <span id="workspace-path">No workspace selected — optional, you can just chat</span>
-          </div>
-
-          <div class="row">
-            <label>
-              Model
-              <select id="model-select"></select>
-            </label>
-          </div>
-          <p id="data-notice" class="hint-text" role="status" hidden></p>
-
-          <div id="external-fields" class="row" hidden>
-            <label>
-              Base URL
-              <input id="base-url" type="text" placeholder="http://localhost:11434/v1" />
-            </label>
-            <label>
-              Model
-              <input id="external-model" type="text" placeholder="qwen2.5-coder:latest" />
-            </label>
-          </div>
-          <div id="custom-embedded-fields" class="row" hidden>
-            <label>
-              Search Hugging Face
-              <input id="custom-embedded-search" type="text" placeholder="e.g. qwen coder" autocomplete="off" />
-            </label>
-            <div id="custom-embedded-search-status" class="hint-text"></div>
-            <ul id="custom-embedded-search-results" hidden></ul>
-            <label>
-              Hugging Face GGUF path
-              <input id="custom-embedded-uri" type="text" placeholder="hf:org/repo-GGUF:Q4_K_M" />
-            </label>
-            <span class="hint-text">Downloads and runs locally, same as the curated models — but nothing checks quality or tool-call compatibility for you.</span>
-          </div>
-          <div id="anthropic-fields" class="row" hidden>
-            <span class="hint-text">Sends file contents and task context to Anthropic over the network. Needs an API key — set <code>ANTHROPIC_API_KEY</code> in your environment, or add one in Settings (gear icon).</span>
-          </div>
-          <div id="freellmapi-fields" class="row" hidden>
-            <span class="hint-text">Free-tier providers (Groq, Cerebras, Mistral, and 30+ more) are managed from the "Manage free providers…" panel.</span>
-            <button id="open-freellmapi-dashboard" type="button">Manage free providers…</button>
-            <button id="open-freellmapi-fallback-panel" type="button">Routing…</button>
-          </div>
-
-          <div class="row">
-            <label>
-              Mode
-              <select id="mode"></select>
-            </label>
-            <span id="mode-description" class="hint-text"></span>
-          </div>
-
-          <div class="row" id="plan-first-row">
-            <label id="plan-first-label">
-              <input id="plan-first" type="checkbox" />
-              Plan first
-            </label>
-            <span class="hint-text">Show the model's first move for your approval — what it plans to read/write/run — before any of it executes. Off by default.</span>
-          </div>
-
-          <div class="row">
-            <button id="start-session" class="primary">Start session</button>
-            <div id="start-error" class="error-text" role="alert"></div>
-          </div>
-
-          <div id="download-progress" class="row" hidden>
-            <div id="download-bar-track">
-              <div id="download-bar-fill"></div>
+          <div id="setup-card">
+            <div class="row">
+              <button id="choose-workspace">Choose workspace…</button>
+              <span id="workspace-path">No workspace selected — optional, you can just chat</span>
             </div>
-            <span id="download-label"></span>
-            <button id="cancel-download" type="button">Cancel</button>
+
+            <div class="row">
+              <label>
+                Model
+                <select id="model-select"></select>
+              </label>
+            </div>
+            <p id="data-notice" class="hint-text" role="status" hidden></p>
+
+            <div id="external-fields" class="row" hidden>
+              <label>
+                Base URL
+                <input id="base-url" type="text" placeholder="http://localhost:11434/v1" />
+              </label>
+              <label>
+                Model
+                <input id="external-model" type="text" placeholder="qwen2.5-coder:latest" />
+              </label>
+            </div>
+            <div id="custom-embedded-fields" class="row" hidden>
+              <label>
+                Search Hugging Face
+                <input id="custom-embedded-search" type="text" placeholder="e.g. qwen coder" autocomplete="off" />
+              </label>
+              <div id="custom-embedded-search-status" class="hint-text"></div>
+              <ul id="custom-embedded-search-results" hidden></ul>
+              <label>
+                Hugging Face GGUF path
+                <input id="custom-embedded-uri" type="text" placeholder="hf:org/repo-GGUF:Q4_K_M" />
+              </label>
+              <span class="hint-text">Downloads and runs locally, same as the curated models — but nothing checks quality or tool-call compatibility for you.</span>
+            </div>
+            <div id="anthropic-fields" class="row" hidden>
+              <span class="hint-text">Sends file contents and task context to Anthropic over the network. Needs an API key — set <code>ANTHROPIC_API_KEY</code> in your environment, or add one in Settings (gear icon).</span>
+            </div>
+            <div id="freellmapi-fields" class="row" hidden>
+              <span class="hint-text">Free-tier providers (Groq, Cerebras, Mistral, and 30+ more) are managed from the "Manage free providers…" panel.</span>
+              <button id="open-freellmapi-dashboard" type="button">Manage free providers…</button>
+              <button id="open-freellmapi-fallback-panel" type="button">Routing…</button>
+            </div>
+
+            <div class="row">
+              <label>
+                Mode
+                <select id="mode"></select>
+              </label>
+              <span id="mode-description" class="hint-text"></span>
+            </div>
+
+            <div class="row" id="plan-first-row">
+              <label id="plan-first-label">
+                <input id="plan-first" type="checkbox" />
+                Plan first
+              </label>
+              <span class="hint-text">Show the model's first move for your approval — what it plans to read/write/run — before any of it executes. Off by default.</span>
+            </div>
+
+            <div class="row">
+              <button id="start-session" class="primary">Start session</button>
+              <div id="start-error" class="error-text" role="alert"></div>
+            </div>
+
+            <div id="download-progress" class="row" hidden>
+              <div id="download-bar-track">
+                <div id="download-bar-fill"></div>
+              </div>
+              <span id="download-label"></span>
+              <button id="cancel-download" type="button">Cancel</button>
+            </div>
           </div>
         </section>
 
